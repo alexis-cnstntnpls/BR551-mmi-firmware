@@ -121,3 +121,21 @@ microcontrôleur n'a que 10 places, partagées avec la molette. Il n'émet rien 
 **À vérifier** : que ces trames passent bien sur le bus auquel la box est branchée, et leurs échelles.
 
 L'interface n'affiche que ce qui arrive réellement.
+
+## Boutons ◁ ▷ de l'autoradio
+
+L'autoradio de la R56 LCI est un **CHAMP2**, pas un CIC. Ses boutons sont sur sa propre façade : aucun relevé trouvé ne montre leur appui sur le bus CAN.
+Mais on peut le lui **demander**, par le diagnostic BMW ([fonctions du CHAMP2](https://emdzej.github.io/ediabasx-docs-sgbd/sgbd/champ2/), `STATUS_TASTE`) :
+
+| | |
+|---|---|
+| Question | trame `0x6F4` : `63 03 22 D0 13` (autoradio = adresse 0x63, donnée 0xD013) |
+| Réponse attendue | trame `0x663` : `F4 04 62 D0 13 xx` |
+| `xx` | 0 = rien, 4 = ◁, 5 = ▷, 3 = Entertainment, 0x13 = Mode |
+
+La box sait déjà faire les deux (Lu) : commande `0xFC` du microcontrôleur pour émettre, et abonnement d'origine à `0x663`. Le firmware s'en sert au démarrage
+pour lire deux autres données (0xD05E, 0xD0DD). Dans CarPlay, `KnobManager::onKeyEvent` avec la touche 12 = suivant, 11 = précédent (Lu).
+
+**À vérifier sur la voiture** : que ce CHAMP2 réponde hors session de diagnostic, qu'un appui bref ne soit pas manqué, et que les questions s'arrêtent avec
+l'affichage de la box, pour ne pas garder l'autoradio éveillé. Contrairement à la page Ma MINI, cette fonction **émet** sur le bus CAN, en lecture seulement.
+Plan B : relier la sortie série de la façade à un petit module. Protocole connu pour le CIC seulement ([source](https://github.com/superwofy/E9X-M-CAN-Integration-Module)).
