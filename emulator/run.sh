@@ -6,13 +6,13 @@
 #   sudo emulator/run.sh GEMINI_PACK_CUSTOM.BIN   firmware construit par tools/build_custom.py
 #   sudo emulator/run.sh --reset ...              repart sans les reglages enregistres
 #
-# EMU_W=1280 EMU_H=480 changent le format d'ecran, EMU_PORT le port, EMU_DIR le dossier de travail.
+# Ecran 800x480 comme la box sur un ecran 6,5 pouces. EMU_W=1280 EMU_H=480 changent le format d'ecran, EMU_PORT le port, EMU_DIR le dossier de travail.
 # Il faut : python3 squashfs-tools qemu-user-static. Puis ouvrir http://localhost:8368
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 [ "$(id -u)" = 0 ] || { echo "A lancer avec sudo (chroot et montages)."; exit 1; }
-reset=0; [ "${1:-}" = --reset ] && { reset=1; shift; }
-ui=1; [ "${1:-}" = --origine ] && { ui=0; shift; }
+reset=0; ui=1
+while :; do case "${1:-}" in --reset) reset=1 ;; --origine) ui=0 ;; *) break ;; esac; shift; done
 pack=${1:-}; [ -z "$pack" ] || pack=$(readlink -f "$pack")
 if [ -z "${EMU_NS:-}" ]; then          # montages et processus prives : tout disparait a la sortie
     [ $ui = 1 ] || set -- --origine "$@"
@@ -69,7 +69,7 @@ cp "$here/hwshim.so" "$here/qtinput.so" "$R/tmp/"; echo /tmp/hwshim.so > "$R/etc
 chroot "$R" /usr/bin/env -i HOME=/root PATH=/sbin:/usr/sbin:/bin:/usr/bin:/usr/local/bin:/application/bin \
   LD_LIBRARY_PATH=/media/flash/nvm/lib:/lib:/usr/lib:/usr/local/lib:/usr/local/qt/lib:/application/lib:/application/lib/module/default:/application/lib/module \
   LD_HWCAP_MASK=0 QT_QPA_FONTDIR=/application/fonts QT_QPA_PLATFORM_PLUGIN_PATH=/usr/local/qt/plugins QT_IMG_MALLOC_KSIZEMAX=20480 \
-  SP_CONFIG_GLB_GMNCFG_MODEL_APP_CFG=sunplus/sunplus_XU_demo_openallfunc HWSHIM_CTL=/tmp/ctl HWSHIM_W=${EMU_W:-1024} HWSHIM_H=${EMU_H:-600} TZ="${TZ:-CET-1CEST,M3.5.0,M10.5.0/3}" \
+  SP_CONFIG_GLB_GMNCFG_MODEL_APP_CFG=sunplus/sunplus_XU_demo_openallfunc HWSHIM_CTL=/tmp/ctl HWSHIM_W=${EMU_W:-800} HWSHIM_H=${EMU_H:-480} TZ="${TZ:-CET-1CEST,M3.5.0,M10.5.0/3}" \
   /application/bin/Launcher -platform linuxfb > "$work/launcher.log" 2>&1 &
 trap 'exit 0' INT TERM
 echo "Journal : $work/launcher.log"

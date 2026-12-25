@@ -8,6 +8,11 @@
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QWidget>
 #include <QtWidgets/QAbstractSlider>
+#include <QtCore/QTranslator>
+#include <QtCore/QLocale>
+#include <QtWidgets/QLabel>
+#include <QtWidgets/QListView>
+#include <QtWidgets/QAbstractItemView>
 #include <QtWidgets/QStyleOptionViewItem>
 #include <QtGui/QFontDatabase>
 #include <QtGui/QImageReader>
@@ -23,11 +28,13 @@
 #include <dlfcn.h>
 #include <unistd.h>
 #include "car.h"
+#include "canpoll.h"
 #include "glyphs.h"
 
 extern "C" { __attribute__((visibility("hidden"))) void *__dso_handle = &__dso_handle; }   // lie sans crtbegin
 CarData car;
-static const int W = 1024, H = 600;                    // canevas d'origine (runtime.cfg)
+CanPoll canPoll;
+static const int W = 1024, H = 600;                    // canevas de dessin, mis a l'echelle de l'ecran (frame.h)
 static const char INI[] = "/media/flash/nvm/Sunplus/miniui.ini";
 static const char PHOTO[] = "/media/flash/nvm/Sunplus/voiture.png", PHOTO_STOCK[] = "/application/etc/miniui/voiture.png";
 static const char *USB[] = { "/media/sda1", "/media/sda", "/media/sdb1", "/media/sdb" };
@@ -44,6 +51,7 @@ static const Backdrop BACKDROPS[] = { { "Bleu MINI", 0xff0b4f80, 0xff13809f, 0xf
                                       { "Rouge", 0xff4a0d1c, 0xff962638, 0xffe5693f }, { "Violet", 0xff25174f, 0xff56379c, 0xffb673d6 },
                                       { "Nuit", 0xff080b10, 0xff17202b, 0xff43596d } };
 #define COUNT(a) int(sizeof(a) / sizeof((a)[0]))
+#include "i18n.h"
 
 struct Tile { const char *id, *label, *info, *activity; bool shown; };   // activity vide : page interne
 static const Tile TILES[] = {
@@ -55,22 +63,22 @@ static const Tile TILES[] = {
     { "autolink", "Autolink", "", "launchautolink", false },
 };
 // Raccourcis de la barre laterale (incliner la molette a gauche, ou toucher).
-static const struct { const char *id, *label; } SIDE[] = { { "music", "MÉDIA" }, { "com", "COM" }, { "carplay", "CARPLAY" }, { "vehicle", "MINI" }, { "settings", "RÉGLAGES" } };
+static const struct { const char *id, *label; } SIDE[] = { { "music", "Média" }, { "com", "Com" }, { "carplay", "CarPlay" }, { "vehicle", "MINI" }, { "settings", "Réglages" } };
 static const Tile *tile(const QString &id) { for (int i = 0; i < COUNT(TILES); i++) if (id == TILES[i].id) return &TILES[i]; return 0; }
 
 struct Config {
-    int accent, backdrop, left, right, top, bottom, guide, dialW, dialH;     // dialW, dialH : demi-axes du cadran
-    bool clock24, animate, radar, track, full;
+    int accent, backdrop, left, right, top, bottom, guide, dialW, dialH, safe;     // dialW, dialH : demi-axes du cadran; safe : marge a l'interieur
+    bool clock24, animate, radar, front, track, full;
     QStringList order, shown;
     void load() {
         QSettings s(INI, QSettings::IniFormat);
         accent = qBound(0, s.value("accent", 0).toInt(), COUNT(ACCENTS) - 1);
         backdrop = qBound(0, s.value("fond", 0).toInt(), COUNT(BACKDROPS) - 1);
         clock24 = s.value("horloge24", true).toBool(); animate = s.value("animations", true).toBool();
-        radar = s.value("recul/radar", true).toBool(); track = s.value("recul/trajectoire", true).toBool();
+        radar = s.value("recul/radar", true).toBool(); front = s.value("recul/avant", true).toBool(); track = s.value("recul/trajectoire", true).toBool();
         full = s.value("recul/pleinecran", false).toBool();
         guide = qBound(-120, s.value("recul/hauteur", 0).toInt(), 120);
-        dialW = qBound(380, s.value("cadran/largeur", 466).toInt(), 640); dialH = qBound(360, s.value("cadran/hauteur", 496).toInt(), 640);
+        dialW = qBound(380, s.value("cadran/largeur", 466).toInt(), 640); dialH = qBound(360, s.value("cadran/hauteur", 496).toInt(), 640); safe = qBound(0, s.value("cadran/marge", 20).toInt(), 60);
         left = margin(s, "gauche"); right = margin(s, "droite"); top = margin(s, "haut"); bottom = margin(s, "bas");
         order = s.value("tuiles/ordre").toStringList(); shown = s.value("tuiles/visibles").toStringList();
         bool first = shown.isEmpty();
@@ -86,8 +94,8 @@ struct Config {
     void save() const {
         QSettings s(INI, QSettings::IniFormat);
         s.setValue("accent", accent); s.setValue("fond", backdrop); s.setValue("horloge24", clock24); s.setValue("animations", animate);
-        s.setValue("recul/radar", radar); s.setValue("recul/trajectoire", track); s.setValue("recul/hauteur", guide); s.setValue("recul/pleinecran", full);
-        s.setValue("cadran/largeur", dialW); s.setValue("cadran/hauteur", dialH);
+        s.setValue("recul/radar", radar); s.setValue("recul/avant", front); s.setValue("recul/trajectoire", track); s.setValue("recul/hauteur", guide); s.setValue("recul/pleinecran", full);
+        s.setValue("cadran/largeur", dialW); s.setValue("cadran/hauteur", dialH); s.setValue("cadran/marge", safe);
         s.setValue("marges/gauche", left); s.setValue("marges/droite", right); s.setValue("marges/haut", top); s.setValue("marges/bas", bottom);
         s.setValue("tuiles/ordre", order); s.setValue("tuiles/visibles", shown);
     }
@@ -168,6 +176,7 @@ public:
         show(); raise();
     }
     // La molette ne nous revient que si rien (dialogue, camera, menu) n'est affiche par-dessus.
+    bool wantsCar() const { return isVisible() && page == Vehicle; }
     bool active() const { return isVisible() && QApplication::widgetAt(mapToGlobal(rect().center())) == this; }
 
     bool isStockNext() const { return stockNext; }
@@ -196,16 +205,16 @@ protected:
     struct Row { QString label, value; };
     QList<Row> rows() const {
         QList<Row> r;
-#define ROW(l, v) do { Row x; x.label = QString::fromUtf8(l); x.value = v; r << x; } while (0)
-        const QString yes = "Oui", no = "Non";
+#define ROW(l, v) do { Row x; x.label = T(l); x.value = v; r << x; } while (0)
+        const QString yes = T("Oui"), no = T("Non");
         switch (page) {
         case Settings:
-            ROW("Couleur d'accent", QString::fromUtf8(ACCENTS[cfg.accent].name));
-            ROW("Fond", QString::fromUtf8(BACKDROPS[cfg.backdrop].name));
-            ROW("Photo de la voiture", QFile::exists(PHOTO) ? QString::fromUtf8("la tienne") : QString::fromUtf8("générique, importer d'une clé USB"));
+            ROW("Couleur d'accent", T(ACCENTS[cfg.accent].name));
+            ROW("Fond", T(BACKDROPS[cfg.backdrop].name));
+            ROW("Photo de la voiture", QFile::exists(PHOTO) ? T("la tienne") : T("générique, importer d'une clé USB"));
             ROW("Horloge 24 h", cfg.clock24 ? yes : no);
             ROW("Animations", cfg.animate ? yes : no);
-            ROW("Tuiles de l'accueil", QString::fromUtf8("%1 affichées").arg(cfg.visible().size()));
+            ROW("Tuiles de l'accueil", T("%1 affichées").arg(cfg.visible().size()));
             ROW("Forme du cadran", QString("%1 / %2").arg(cfg.dialW).arg(cfg.dialH));
             ROW("Scrap : marges de tout l'écran", QString("%1 / %2 / %3 / %4").arg(cfg.left).arg(cfg.top).arg(cfg.right).arg(cfg.bottom));
             ROW("Caméra de recul", QString());
@@ -215,14 +224,15 @@ protected:
             break;
         case Tiles:
             for (int i = 0; i < cfg.order.size(); i++)
-                ROW(tile(cfg.order[i])->label, moving && i == focus ? QString::fromUtf8("▲ déplacer ▼") : cfg.shown.contains(cfg.order[i]) ? QString::fromUtf8("Affichée") : QString::fromUtf8("Masquée"));
+                ROW(tile(cfg.order[i])->label, moving && i == focus ? T("▲ déplacer ▼") : cfg.shown.contains(cfg.order[i]) ? T("Affichée") : T("Masquée"));
             break;
         case Dial:
-            ROW("Largeur visible", QString::number(cfg.dialW)); ROW("Hauteur visible", QString::number(cfg.dialH)); ROW("Valeurs d'origine", QString());
+            ROW("Largeur visible", QString::number(cfg.dialW)); ROW("Hauteur visible", QString::number(cfg.dialH)); ROW("Marge de sécurité", QString::number(cfg.safe)); ROW("Valeurs d'origine", QString());
             break;
         case Reverse:
             ROW("Trajectoire dynamique", cfg.track ? yes : no);
             ROW("Radars", cfg.radar ? yes : no);
+            ROW("Radars avant", cfg.front ? yes : no);
             ROW("Hauteur des guides", QString::number(cfg.guide));
             ROW("Image en plein écran", cfg.full ? yes : no);
             break;
@@ -230,7 +240,7 @@ protected:
             ROW("Gauche", QString::number(cfg.left)); ROW("Haut", QString::number(cfg.top));
             ROW("Droite", QString::number(cfg.right)); ROW("Bas", QString::number(cfg.bottom));
             ROW("Tout remettre à zéro", QString());
-            ROW("Garder ces marges", confirm ? QString::fromUtf8("retour auto dans %1 s").arg((confirm + 3) / 4) : QString());
+            ROW("Garder ces marges", confirm ? T("retour auto dans %1 s").arg((confirm + 3) / 4) : QString());
             break;
         case Hidden: {
             QList<int> v = switches();
@@ -306,12 +316,13 @@ protected:
             break;
         case Tiles: moving = !moving; update(); return;
         case Dial:
-            if (focus == 2) { cfg.dialW = 466; cfg.dialH = 496; }
+            if (focus == 3) { cfg.dialW = 466; cfg.dialH = 496; cfg.safe = 20; }
+            else if (focus == 2) { cfg.safe += 4 * d; if (cfg.safe > 60) cfg.safe = 0; if (cfg.safe < 0) cfg.safe = 60; }
             else { int &v = focus ? cfg.dialH : cfg.dialW; const int lo = focus ? 360 : 380; v += 6 * d; if (v > 640) v = lo; if (v < lo) v = 640; }
             break;
         case Reverse:
-            if (focus == 0) cfg.track = !cfg.track; else if (focus == 1) cfg.radar = !cfg.radar;
-            else if (focus == 3) cfg.full = !cfg.full;
+            if (focus == 0) cfg.track = !cfg.track; else if (focus == 1) cfg.radar = !cfg.radar; else if (focus == 2) cfg.front = !cfg.front;
+            else if (focus == 4) cfg.full = !cfg.full;
             else { cfg.guide += 10 * d; if (cfg.guide > 120) cfg.guide = -120; if (cfg.guide < -120) cfg.guide = 120; }
             break;
         case Margins: {
@@ -361,9 +372,10 @@ protected:
 
     // ---- dessin. Si le materiel ne sait pas appliquer les marges, elles le sont ici.
     QTransform fit() const {
-        QRectF r = rect();                                  // pages dessinees en 1024x600, centrees si l'ecran a un autre format
+        QRectF r = rect();
         if (!marginsOk) r.adjust(cfg.left, cfg.top, -cfg.right, -cfg.bottom);
-        qreal k = qMin(r.width() / W, r.height() / H);
+        if (dialScreen(size())) { QTransform t; t.translate(r.x(), r.y()); t.scale(r.width() / W, r.height() / H); return t; }
+        qreal k = qMin(r.width() / W, r.height() / H);          // ecran large : pages centrees
         QTransform t; if (k != 1) { t.translate(r.center().x() - W * k / 2, r.center().y() - H * k / 2); t.scale(k, k); }
         return t;
     }
@@ -373,12 +385,13 @@ protected:
         while (px > 12 && QFontMetrics(f).width(s) > r.width()) f.setPixelSize(--px);       // jamais de texte rogne
         p.setFont(f); p.setPen(c); p.drawText(r, flags, s);
     }
-    QRectF rowRect(int i) const { return QRectF(172, 96 + i * 76, 724, 66); }
+    QRectF rowRect(int i) const { return QRectF(LIST.x(), 98 + i * 74, LIST.width(), 64); }
 
     void paintEvent(QPaintEvent *) {
         QPainter p(this);
-        if (fit().isIdentity()) p.drawImage(0, 0, backdrop());
-        else { p.fillRect(rect(), marginsOk ? QColor(BACKDROPS[cfg.backdrop].dark).darker(page == Home ? 100 : 170) : QColor(Qt::black)); p.setTransform(fit()); p.setRenderHint(QPainter::SmoothPixmapTransform); p.drawImage(0, 0, backdrop()); }
+        if (dialScreen(size())) scr = size();
+        if (marginsOk && scr == size()) { p.drawImage(0, 0, backdrop()); p.setTransform(fit()); }
+        else { p.fillRect(rect(), marginsOk ? QColor(BACKDROPS[cfg.backdrop].dark).darker(page == Home ? 100 : 170) : QColor(Qt::black)); p.setTransform(fit()); p.setRenderHint(QPainter::SmoothPixmapTransform); p.drawImage(QRectF(0, 0, W, H), backdrop()); }
         p.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
         qreal e = 1 - (1 - slide) * (1 - slide);
         if (page != Home) p.translate((1 - e) * 60, 0);
@@ -388,26 +401,26 @@ protected:
     // Accueil a la maniere de l'iDrive 6 des MINI : barre laterale en arc, apercu choisi dans un grand cercle, ses
     // voisins de part et d'autre. Tout le decor fixe est dessine une fois en RGB opaque, puis simplement recopie.
     // QImage et jamais QPixmap : celle de la box a un champ de plus que Qt 5.3.2, toute instance deborderait.
-    static QPointF hub() { return QPointF(576, 318); }
-    enum { R = 178 };
+    static QPointF hub() { return QPointF(584, 312); }
+    enum { R = 178, SIDE_W = 118 };
     const QImage &backdrop() {
         if (page != Home) return plainBackdrop();
         QImage &pm = homeBack;
-        if (!pm.isNull()) return pm;
+        if (pm.size() == scr) return pm;
         const Backdrop &b = BACKDROPS[cfg.backdrop];
         const QColor dark(b.dark), mid(b.mid), light(b.light);
-        QImage im(W, H, QImage::Format_RGB32); QPainter p(&im); p.setRenderHint(QPainter::Antialiasing); p.setPen(Qt::NoPen);
+        QImage im(scr, QImage::Format_RGB32); QPainter p(&im); p.scale(sx(), sy()); p.setRenderHint(QPainter::Antialiasing); p.setPen(Qt::NoPen);
         const QRectF all(0, 0, W, H);
         QLinearGradient g(0, 0, W * 0.8, H); g.setColorAt(0, dark); g.setColorAt(0.6, mid); g.setColorAt(1, dark.lighter(125)); p.fillRect(all, g);
         QRadialGradient glow(hub().x() - 60, H + 40, 560); QColor c = light; c.setAlpha(190); glow.setColorAt(0, c); c.setAlpha(0); glow.setColorAt(1, c); p.fillRect(all, glow);
-        QPainterPath side; side.addRect(QRectF(0, 0, 400, H)); QPainterPath bulge; bulge.addEllipse(QPointF(W / 2, H / 2), cfg.dialW - 112, cfg.dialH);
+        QPainterPath side; side.addRect(QRectF(0, 0, 400, H)); QPainterPath bulge; bulge.addEllipse(QPointF(W / 2, H / 2), cfg.dialW - cfg.safe - SIDE_W, cfg.dialH);
         QLinearGradient slate(0, 0, 0, H); slate.setColorAt(0, QColor(30, 50, 68, 235)); slate.setColorAt(1, QColor(38, 44, 58, 240)); p.fillPath(side.subtracted(bulge), slate);
-        const QPointF o = hub(); QPainterPath ring, disc; ring.addEllipse(o, R + 38, R + 38); disc.addEllipse(o, R, R);
+        const QPointF o = hub(); const qreal rx = R * roundness(); QPainterPath ring, disc; ring.addEllipse(o, rx + 36, R + 38); disc.addEllipse(o, rx, R);
         QLinearGradient halo(o.x() - R, o.y() + R, o.x() + R, o.y() - R); c = light.lighter(118); c.setAlpha(165); halo.setColorAt(0, c); c.setAlpha(95); halo.setColorAt(1, c); p.fillPath(ring.subtracted(disc), halo);
         QLinearGradient in(0, o.y() - R, 0, o.y() + R); in.setColorAt(0, QColor((dark.red() + mid.red()) / 2, (dark.green() + mid.green()) / 2, (dark.blue() + mid.blue()) / 2)); in.setColorAt(0.5, mid); in.setColorAt(1, QColor::fromRgb((mid.red() + light.red()) / 2, (mid.green() + light.green()) / 2, (mid.blue() + light.blue()) / 2)); p.fillPath(disc, in);
-        QPainterPath veil; veil.addEllipse(QPointF(o.x() + 42, o.y() - 104), 130, 130); p.fillPath(veil.intersected(ring), QColor(6, 40, 58, 78));
+        QPainterPath veil; veil.addEllipse(QPointF(o.x() + 40, o.y() - 104), 122, 130); p.fillPath(veil.intersected(ring), QColor(6, 40, 58, 78));
         QConicalGradient rim(o, 60); rim.setColorAt(0, light.lighter(135)); rim.setColorAt(0.35, light.lighter(170)); rim.setColorAt(0.7, light.lighter(150)); rim.setColorAt(1, light.lighter(135));
-        p.setBrush(Qt::NoBrush); p.setPen(QPen(QBrush(rim), 5)); p.drawEllipse(o, R + 1, R + 1);
+        p.setBrush(Qt::NoBrush); p.setPen(QPen(QBrush(rim), 5)); p.drawEllipse(o, rx + 1, R + 1);
         p.end();
         return pm = im;
     }
@@ -433,22 +446,22 @@ protected:
         for (int i = 0; i < COUNT(USB); i++) for (int k = 0; k < COUNT(names); k++) {
             QImage im = loadPhoto(QString(USB[i]) + "/" + names[k], QSize(520, 520), Qt::KeepAspectRatio);
             if (im.isNull()) continue;
-            notice = im.save(PHOTO, "PNG") ? QString::fromUtf8("photo importée") : QString::fromUtf8("enregistrement impossible");
+            notice = im.save(PHOTO, "PNG") ? T("photo importée") : T("enregistrement impossible");
             return;
         }
-        notice = QString::fromUtf8("voiture.png ou .jpg introuvable sur la clé");
+        notice = T("voiture.png ou .jpg introuvable sur la clé");
     }
     void reading(QStringList &out, CarData::Field f, int dec, const char *unit) {
-        double v; if (car.value(f, v)) out << QString::number(v, 'f', dec).replace('.', ',') + " " + QString::fromUtf8(unit);
+        double v; if (car.value(f, v)) out << number(v, dec) + " " + QString::fromUtf8(unit);
     }
     // near : 1 au centre, 0 sur les cotes.
     void widget(QPainter &p, const Tile *t, qreal x, qreal near, qreal alpha) {
-        p.setOpacity(alpha);
+        p.save(); p.translate(x, 0); p.scale(roundness(), 1); p.translate(-x, 0); p.setOpacity(alpha);
         const bool on = near > 0.5; const QColor head = on ? cfg.color() : QColor(Qt::white);
-        const qreal top = 172 - 6 * near, w = (x < W / 2 ? 172 : 166) + 110 * near;
+        const qreal top = 172 - 6 * near, w = (x < W / 2 ? 164 : 160) + 110 * near;
         if (!on) { p.setPen(Qt::NoPen); p.setBrush(QColor(6, 62, 84, 95)); p.drawEllipse(QPointF(x, top), 28, 28); }
         glyph(p, t->id, QRectF(x - 17, top - 17, 34, 34), head);
-        text(p, QRectF(x - w / 2, top + 22, w, 30), Qt::AlignCenter, QString::fromUtf8(t->label).toUpper(), 22, head, true);
+        text(p, QRectF(x - w / 2, top + 22, w, 30), Qt::AlignCenter, upper(T(t->label)), 22, head, true);
         if (!qstrcmp(t->id, "vehicle")) {
             QStringList v;                                                      // jamais de valeur que la voiture n'envoie pas
             reading(v, CarData::Range, 0, "km"); reading(v, CarData::Speed, 0, "km/h");
@@ -461,62 +474,65 @@ protected:
             const qreal d = 92 + 44 * near;
             for (int k = 7; k > 0; k -= 2) glyph(p, t->id, QRectF(x - d / 2 + k, 328 - d / 2 + k, d, d), QColor(4, 48, 66, 26));      // ombre portee
             glyph(p, t->id, QRectF(x - d / 2, 328 - d / 2, d, d), Qt::white);
-            text(p, QRectF(x - w / 2, 408, w, 30), Qt::AlignCenter, QString::fromUtf8(t->info), 21, QColor(255, 255, 255, 200));
+            text(p, QRectF(x - w / 2, 408, w, 30), Qt::AlignCenter, T(t->info), 21, QColor(255, 255, 255, 200));
         }
         p.fillRect(QRectF(x - 32, 462 + 6 * near, 64, 3), QColor(255, 255, 255, 215));
-        p.setOpacity(1);
+        p.restore();
     }
-    static QPointF sidePos(int i) { qreal y = 92 + i * 104; return QPointF(leftAt(y + (y < H / 2 ? -18 : 34)) + 52, y); }
+    // Milieu de la bande, entre le bord utile du cadran et l'arc interieur; icone et texte centres ensemble sur ce point.
+    static QPointF sidePos(int i) { const qreal y = H / 2 + (i - 2) * 94; return QPointF((leftAt(y) + leftAt(y, SIDE_W)) / 2, y); }
     void paintHome(QPainter &p) {
         for (int i = 0; i < COUNT(SIDE); i++) {
             QPointF c = sidePos(i); QColor k = side == i ? cfg.color() : QColor(255, 255, 255, 225);
-            if (side == i) { p.setPen(Qt::NoPen); p.setBrush(QColor(255, 255, 255, 38)); p.drawEllipse(c + QPointF(0, 8), 48, 48); }
-            glyph(p, SIDE[i].id, QRectF(c.x() - 18, c.y() - 24, 36, 36), k);
-            text(p, QRectF(c.x() - 52, c.y() + 16, 104, 24), Qt::AlignCenter, QString::fromUtf8(SIDE[i].label), 16, k);
+            if (side == i) { p.setPen(Qt::NoPen); p.setBrush(QColor(255, 255, 255, 38)); p.drawEllipse(c, 45, 45); }
+            glyph(p, SIDE[i].id, QRectF(c.x() - 17, c.y() - 30, 34, 34), k);
+            text(p, QRectF(c.x() - 44, c.y() + 8, 88, 22), Qt::AlignCenter, upper(T(SIDE[i].label)), 15, k);
         }
         p.setBrush(Qt::NoBrush); p.setPen(QPen(QColor(255, 255, 255, side >= 0 ? 90 : 220), 4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        const qreal ax = leftAt(H / 2, 112) + 8; QPainterPath arrow(QPointF(ax + 13, 287)); arrow.lineTo(ax, 300); arrow.lineTo(ax + 13, 313); p.drawPath(arrow);
+        const qreal ax = leftAt(H / 2, SIDE_W) + 8; QPainterPath arrow(QPointF(ax + 13, 287)); arrow.lineTo(ax, 300); arrow.lineTo(ax + 13, 313); p.drawPath(arrow);
         QStringList ids = cfg.visible(); const int n = ids.size();
         for (int k = -2; k <= 2; k++) {                                             // place -1, 0, 1; les autres entrent et sortent en fondu
             qreal at = k + pos, d = qAbs(at);
             if (d > 1.7 || (n < 5 && qAbs(k) > 1)) continue;
-            qreal x = at < 0 ? hub().x() + at * 310 : hub().x() + at * 296;
+            qreal x = at < 0 ? hub().x() + at * 300 : hub().x() + at * 290;
             widget(p, tile(ids[((focus + k) % n + n) % n]), x, qMax(qreal(0), 1 - d), d <= 1 ? 1 : qMax(qreal(0), 1 - (d - 1) / qreal(0.7)));
         }
         QDateTime now = QDateTime::currentDateTime(); double v;
-        QString s = QLocale(QLocale::French).toString(now.date(), "ddd d MMM");
-        if (car.value(CarData::Outside, v)) s += QString::fromUtf8("    %1 °C").arg(QString::number(v, 'f', 1).replace('.', ','));
-        text(p, QRectF(420, 24, 370, 40), Qt::AlignRight | Qt::AlignVCenter, s, 23, QColor(255, 255, 255, 215));
-        text(p, QRectF(798, 24, 88, 40), Qt::AlignRight | Qt::AlignVCenter, now.toString(cfg.clock24 ? "HH:mm" : "h:mm"), 28, Qt::white);
+        QString s = uiLocale().toString(now.date(), lang == 10 ? QString::fromUtf8("M월 d일 ddd") : lang > 10 ? QString::fromUtf8("M月d日 ddd") : QString("ddd d MMM"));
+        if (car.value(CarData::Outside, v)) s += QString::fromUtf8("    %1 °C").arg(number(v, 1));
+        text(p, QRectF(400, 34, 362, 40), Qt::AlignRight | Qt::AlignVCenter, s, 23, QColor(255, 255, 255, 215));
+        text(p, QRectF(772, 34, 88, 40), Qt::AlignRight | Qt::AlignVCenter, now.toString(cfg.clock24 ? "HH:mm" : "h:mm"), 28, Qt::white);
         p.setPen(Qt::NoPen);
-        for (int i = 0; i < n; i++) { p.setBrush(i == focus ? QColor(Qt::white) : QColor(8, 62, 82, 220)); qreal r = i == focus ? 4.5 : 3.5; p.drawEllipse(QPointF(hub().x() + (i - (n - 1) / 2.0) * 16, 514), r, r); }
+        for (int i = 0; i < n; i++) { p.setBrush(i == focus ? QColor(Qt::white) : QColor(8, 62, 82, 220)); qreal r = i == focus ? 4.5 : 3.5; p.drawEllipse(QPointF(hub().x() + (i - (n - 1) / 2.0) * 16, 508), r, r); }
     }
     void title(QPainter &p, const char *t, const QString &hint = QString()) {
-        glyph(p, "home", QRectF(142, 32, 32, 32), Qt::white);
-        text(p, QRectF(190, 22, 470, 54), Qt::AlignLeft | Qt::AlignVCenter, QString::fromUtf8(t).toUpper(), 28, Qt::white, true);
-        text(p, QRectF(520, 22, 250, 54), Qt::AlignRight | Qt::AlignVCenter, hint, 20, QColor(255, 255, 255, 210));
-        text(p, QRectF(774, 22, 110, 54), Qt::AlignRight | Qt::AlignVCenter, QTime::currentTime().toString(cfg.clock24 ? "HH:mm" : "h:mm"), 28, Qt::white, true);
+        glyph(p, "home", QRectF(162, 40, 32, 32), Qt::white);
+        text(p, QRectF(208, 30, 440, 54), Qt::AlignLeft | Qt::AlignVCenter, upper(T(t)), 28, Qt::white, true);
+        text(p, QRectF(230, 544, 564, 32), Qt::AlignCenter, hint, 21, QColor(255, 255, 255, 220));
+        text(p, QRectF(756, 30, 110, 54), Qt::AlignRight | Qt::AlignVCenter, QTime::currentTime().toString(cfg.clock24 ? "HH:mm" : "h:mm"), 28, Qt::white, true);
         const qreal n = page == Vehicle || page == About ? 0 : rows().size();
-        sideArc(p, 96, H - 60, true, n > 6 ? scroll / n : 0, n > 6 ? (scroll + 6) / n : 0);
+        sideArc(p, 102, H - 66, true, n > 6 ? scroll / n : 0, n > 6 ? (scroll + 6) / n : 0);
     }
     void paintRows(QPainter &p) {
         switch (page) {
         case Settings: title(p, "Réglages", notice); break;
-        case Tiles: title(p, "Tuiles de l'accueil", QString::fromUtf8("appui : afficher · gauche/droite : déplacer")); break;
+        case Tiles: title(p, "Tuiles de l'accueil", T("appui : afficher · gauche/droite : déplacer")); break;
         case Reverse: title(p, "Caméra de recul"); break;
         case Dial: title(p, "Forme du cadran");
             p.setBrush(Qt::NoBrush); p.setPen(QPen(cfg.color(), 5)); p.drawEllipse(QPointF(W / 2, H / 2), cfg.dialW - 3, cfg.dialH - 3);
-            text(p, QRectF(190, 380, 680, 40), Qt::AlignLeft | Qt::AlignVCenter, QString::fromUtf8("Appuyer jusqu'à voir le trait juste au bord du compteur."), 25, Qt::white);
+            p.setPen(QPen(QColor(255, 255, 255, 120), 2, Qt::DashLine)); p.drawEllipse(QPointF(W / 2, H / 2), cfg.dialW - cfg.safe, cfg.dialH - cfg.safe);
+            text(p, QRectF(206, 420, 640, 40), Qt::AlignLeft | Qt::AlignVCenter, T("Trait jaune : à caler au bord du compteur. Pointillés : limite des menus."), 25, Qt::white);
             break;
-        case Margins: title(p, "Scrap de tout l'écran", marginsOk ? QString() : QString::fromUtf8("limitées à cette interface")); break;
-        default: title(p, "Options cachées", QString::fromUtf8("effet après redémarrage de la box")); break;
+        case Margins: title(p, "Scrap de tout l'écran", marginsOk ? QString() : T("limitées à cette interface")); break;
+        default: title(p, "Options cachées", T("effet après redémarrage de la box")); break;
         }
         QList<Row> r = rows();
         for (int i = scroll; i < qMin(scroll + 6, r.size()); i++) {
             QRectF b = rowRect(i - scroll); bool on = i == focus;
             if (on) p.fillRect(b.adjusted(0, 3, 0, -3), PALE);
             const QColor ink = on ? INK : QColor(Qt::white);
-            text(p, b.adjusted(26, 0, -330, 0), Qt::AlignLeft | Qt::AlignVCenter, r[i].label, 29, ink);
+            const int room = r[i].value.isEmpty() ? 60 : qMin(330, QFontMetrics(font(25)).width(r[i].value) + 80);       // les langues longues prennent la place libre
+            text(p, b.adjusted(26, 0, -room, 0), Qt::AlignLeft | Qt::AlignVCenter, r[i].label, 29, ink);
             if (page == Settings && i == 0) { p.setPen(Qt::NoPen); p.setBrush(cfg.color()); p.drawEllipse(QPointF(b.right() - 36, b.center().y()), 11, 11); b.adjust(0, 0, -36, 0); }
             text(p, b.adjusted(b.width() - 330, 0, -26, 0), Qt::AlignRight | Qt::AlignVCenter, r[i].value.isEmpty() && page == Settings ? QString::fromUtf8("›") : r[i].value, 25, ink);
         }
@@ -528,7 +544,7 @@ protected:
         p.setPen(QPen(QColor(255, 255, 255, 30), 18, Qt::SolidLine, Qt::RoundCap)); p.drawArc(b, 225 * 16, -270 * 16);
         if (ok && v > 0) { p.setPen(QPen(cfg.color(), 18, Qt::SolidLine, Qt::RoundCap)); p.drawArc(b, 225 * 16, -int(270 * 16 * qMin(1.0, v / max))); }
         text(p, b.adjusted(30, 20, -30, -20), Qt::AlignCenter, ok ? QString::number(qRound(v)) : QString::fromUtf8("–"), 66, ok ? Qt::white : QColor(255, 255, 255, 90));
-        text(p, QRectF(b.x(), c.y() + 48, 2 * r, 30), Qt::AlignCenter, unit, 22, QColor(255, 255, 255, 150));
+        text(p, QRectF(b.x(), c.y() + 48, 2 * r, 30), Qt::AlignCenter, T(unit), 22, QColor(255, 255, 255, 150));
     }
     void paintVehicle(QPainter &p) {
         title(p, "Ma MINI");
@@ -539,7 +555,7 @@ protected:
         for (int i = 0; i < COUNT(c); i++) rows += car.value(c[i].k, v);
         if (!rpm && !speed && !rows) {
             drawCar(p, QPointF(W / 2, 270), 440, true, 1.4);
-            text(p, QRectF(60, 440, W - 120, 40), Qt::AlignCenter, QString::fromUtf8("La voiture n'envoie aucune donnée exploitable à la box."), 25, Qt::white);
+            text(p, QRectF(60, 440, W - 120, 40), Qt::AlignCenter, T("La voiture n'envoie aucune donnée exploitable à la box."), 25, Qt::white);
             return;
         }
         qreal left = rows ? 292 : 384;                                          // seulement ce qui arrive vraiment
@@ -550,24 +566,24 @@ protected:
             if (!car.value(c[i].k, v)) continue;
             QRectF b(x, 130 + n++ * 66, 900 - x > 500 ? 500 : 900 - x, 58);
             p.fillRect(QRectF(b.x(), b.bottom(), b.width(), 1), QColor(255, 255, 255, 40));
-            text(p, b.adjusted(8, 0, -100, 0), Qt::AlignLeft | Qt::AlignVCenter, QString::fromUtf8(c[i].label), 22, QColor(255, 255, 255, 190));
-            text(p, b.adjusted(122, 0, -8, 0), Qt::AlignRight | Qt::AlignVCenter, QString::number(v, 'f', c[i].dec).replace('.', ',') + " " + QString::fromUtf8(c[i].unit), 25, Qt::white);
+            text(p, b.adjusted(8, 0, -100, 0), Qt::AlignLeft | Qt::AlignVCenter, T(c[i].label), 22, QColor(255, 255, 255, 190));
+            text(p, b.adjusted(122, 0, -8, 0), Qt::AlignRight | Qt::AlignVCenter, number(v, c[i].dec) + " " + QString::fromUtf8(c[i].unit), 25, Qt::white);
         }
-        text(p, QRectF(180, 490, 664, 40), Qt::AlignCenter, QString::fromUtf8("Conversions BMW série E, à comparer au compteur."), 20, QColor(255, 255, 255, 150));
+        text(p, QRectF(180, 490, 664, 40), Qt::AlignCenter, T("Conversions BMW série E, à comparer au compteur."), 20, QColor(255, 255, 255, 150));
     }
     void paintAbout(QPainter &p) {
         title(p, "À propos");
         static const char *t[] = { "miniui, interface alternative pour BR551", "Base : firmware d'origine, applications inchangées",
                                    "En cas de plantage, l'interface d'origine reprend la main", "Appui : interface d'origine au prochain démarrage" };
-        for (int i = 0; i < COUNT(t); i++) text(p, QRectF(190, 130 + i * 56, 690, 40), Qt::AlignLeft | Qt::AlignVCenter, QString::fromUtf8(t[i]), 26, QColor(255, 255, 255, i ? 170 : 255));
-        if (stockNext) text(p, QRectF(190, 400, 690, 50), Qt::AlignLeft | Qt::AlignVCenter, QString::fromUtf8("✓ Prochain démarrage : interface d'origine"), 28, cfg.color());
+        for (int i = 0; i < COUNT(t); i++) text(p, QRectF(190, 130 + i * 56, 690, 40), Qt::AlignLeft | Qt::AlignVCenter, T(t[i]), 26, QColor(255, 255, 255, i ? 170 : 255));
+        if (stockNext) text(p, QRectF(190, 400, 690, 50), Qt::AlignLeft | Qt::AlignVCenter, T("✓ Prochain démarrage : interface d'origine"), 28, cfg.color());
     }
 
     // ---- tactile (dalle GT9xx ou evenements souris du MCU)
     int hit(const QPoint &pos) const {
         QPointF q = fit().inverted().map(QPointF(pos));
         if (page == Home) {                                          // 100+i : barre laterale; 0, 1, 2 : gauche, centre, droite
-            if (q.x() < leftAt(q.y(), 112)) { for (int i = 0; i < COUNT(SIDE); i++) if (qAbs(q.y() - sidePos(i).y()) < 52) return 100 + i; return -1; }
+            if (q.x() < leftAt(q.y(), SIDE_W)) { for (int i = 0; i < COUNT(SIDE); i++) if (qAbs(q.y() - sidePos(i).y()) < 52) return 100 + i; return -1; }
             return q.x() < hub().x() - R - 20 ? 0 : q.x() > hub().x() + R + 20 ? 2 : 1;
         }
         else for (int i = 0; i < 6 && scroll + i < count(); i++) if (rowRect(i).contains(q)) return scroll + i;
@@ -605,14 +621,9 @@ static void paintReverse(QWidget *w) {
     for (int i = 0; i < 8; i++) { int v = reinterpret_cast<const uchar *>(o + 0x20)[i]; near_[i] = qMin(31, bmw ? v : v * 31 / caps[i]); }
     const int *front = near_, *rear = near_ + 4;
     QPainter p(w); p.setRenderHint(QPainter::Antialiasing);
-    // En 1024 de large, ReverseBackgroundWidget n'ouvre sur la video qu'un trou de 800x480 et noircit la bande droite.
-    QRect hole = w->rect();
-    p.setCompositionMode(QPainter::CompositionMode_Source);
-    if (cfg.full) p.fillRect(hole, Qt::transparent);
-    else if (w->width() == 1024) { p.fillRect(QRect(0, 480, 1024, w->height() - 480), Qt::transparent); hole = QRect(0, 0, 800, 480); }
-    p.setCompositionMode(QPainter::CompositionMode_SourceOver);
-    const QTransform video = QTransform::fromScale(hole.width() / qreal(W), hole.height() / qreal(H));
-    p.setTransform(video);
+    const QRectF cam = cameraBox(); const QTransform screen = QTransform::fromScale(w->width() / qreal(W), w->height() / qreal(H));
+    const QTransform video = QTransform::fromScale(cam.width() / W, cam.height() / H) * QTransform::fromTranslate(cam.x(), cam.y()) * screen;
+    p.setTransform(video); QPainterPath clip; clip.addRect(QRectF(0, 0, W, H)); p.setClipPath(clip);
     if (cfg.track) {
         // Comme l'ID6 : gabarit fixe en vert, trajectoire selon le volant en rouge.
         const qreal bend = qBound(-1.0, (angle - 34) / 34.0, 1.0); const int N = 24;
@@ -632,12 +643,11 @@ static void paintReverse(QWidget *w) {
             }
         }
     }
-    if (cfg.radar) {                                                            // panneau bleu dans la bande libre a droite de l'image
-        const QRectF box(800, 0, W - 800, H); p.setTransform(QTransform::fromScale(w->width() / qreal(W), w->height() / qreal(H)));
-        if (!cfg.full) { p.drawImage(box, plainBackdrop(), box); p.setPen(QPen(QColor(134, 250, 246), 5)); p.drawLine(803, 0, 803, H); }
-        p.translate(886, 290); p.scale(0.82, 0.82); const QPointF c(0, 0);
+    if (cfg.radar) {                                                            // voiture vue de dessus, a droite de l'image
+        p.setClipping(false); p.setTransform(screen); p.translate(cfg.full ? 860 : 864, 300); p.scale(0.86 * roundness(), 0.86); const QPointF c(0, 0);
         static const QColor zone[4] = { QColor(132, 204, 70), QColor(250, 204, 48), QColor(247, 140, 40), QColor(226, 44, 48) };
-        for (int side = 0; side < 2 && present; side++) for (int i = 0; i < 4; i++) {
+        for (int side = cfg.front ? 0 : 1; side < 2 && present; side++)      // sans radars avant : arriere seul
+        for (int i = 0; i < 4; i++) {
             const int v = (side ? rear : front)[i], level = v >= 31 ? 0 : 4 - v / 8;      // anneaux allumes, de l'exterieur vers la voiture
             const QPointF o2(c.x(), c.y() + (side ? 34 : -34));
             for (int ring = 0; ring < 4; ring++) {
@@ -669,7 +679,7 @@ HOOK(void, hook_key, (void *self, int key, int state), M_KEY) {
 // Retourne vrai si la trame est a nous seuls. L'original n'exploite que 0x663 et lance 4 shells par trame pour le log.
 static bool canFrame(int type, int id, int bus, int d1, int d2) {
     if (type != 0x1f) return false;
-    car.feed(id, d1, d2);
+    car.feed(id, d1, d2); canPoll.got(id, car.clock.elapsed());
     static QMutex m; QMutexLocker l(&m);
     static FILE *log = 0; static int tries = 0; static qint64 flushed = 0;
     if (!log && tries++ % 200 == 0) for (int i = 0; i < 4 && !log; i++) if (access(USB[i], W_OK) == 0) log = fopen((QByteArray(USB[i]) + "/can.log").constData(), "a");
@@ -687,9 +697,47 @@ typedef void (*Msg)(void *, int, int, int, int, int);
 HOOK(void, hook_msg, (void *self, int t, int a, int b, int c, int d), M_MSG) { NEXT(Msg, M_MSG); if (!canFrame(t, a, b, c, d) && next) next(self, t, a, b, c, d); }
 HOOK(void, hook_msg8, (void *self, int t, int a, int b, int c, int d), M_MSG8) { NEXT(Msg, M_MSG8); if (!canFrame(t, a, b, c, d) && next) next(self, t, a, b, c, d); }
 
+// Langue choisie dans la box : SysLanguage charge ":/lang/lang_xx" puis installe son traducteur, le notre repasse devant.
+#define M_LOAD "_ZN11QTranslator4loadERK7QStringS2_S2_S2_"
+typedef bool (*Load)(QTranslator *, const QString &, const QString &, const QString &, const QString &);
+HOOK(bool, hook_load, (QTranslator *self, const QString &f, const QString &a, const QString &b, const QString &c), M_LOAD) {
+    NEXT(Load, M_LOAD); const int at = f.indexOf("lang_");
+    if (at >= 0) { const QString code = f.mid(at + 5, 2); lang = 1; for (int i = 0; i < COUNT(LANGS); i++) if (code == LANGS[i]) lang = i; }
+    return next && next(self, f, a, b, c);
+}
+#define M_INST "_ZN16QCoreApplication17installTranslatorEP11QTranslator"
+typedef bool (*Inst)(QTranslator *);
+HOOK(bool, hook_inst, (QTranslator *t), M_INST) {
+    NEXT(Inst, M_INST); static French *ours = 0; if (!next) return false;
+    const bool ok = next(t); if (ours) QCoreApplication::removeTranslator(ours); else ours = new French;
+    next(ours); if (shell) shell->update(); return ok;
+}
+
+// Fond : bleu partout, sauf la fenetre de la camera. L'original y laisse du noir tant que l'image n'est pas prete (octet +24).
+HOOK(void, hook_revbg, (QWidget *self, QPaintEvent *), "_ZN23ReverseBackgroundWidget10paintEventEP11QPaintEvent") {
+    if (dialScreen(self->size())) scr = self->size();
+    QPainter p(self); p.setRenderHint(QPainter::Antialiasing);
+    const bool wait = reinterpret_cast<const char *>(self)[24]; const QRectF cam = cameraBox();
+    if (cfg.full) { p.setCompositionMode(QPainter::CompositionMode_Source); p.fillRect(self->rect(), wait ? QColor(Qt::black) : QColor(Qt::transparent)); return; }
+    p.drawImage(self->rect(), plainBackdrop());
+    p.scale(self->width() / qreal(W), self->height() / qreal(H));
+    p.setPen(QPen(QColor(134, 250, 246), 4)); p.setBrush(Qt::NoBrush); p.drawRoundedRect(cam.adjusted(-2, -2, 2, 2), 24, 24);
+    p.setCompositionMode(QPainter::CompositionMode_Source); p.setPen(Qt::NoPen); p.setBrush(wait ? QColor(Qt::black) : QColor(Qt::transparent)); p.drawRoundedRect(cam, 22, 22);
+}
+// A chaque marche arriere, le firmware place l'image par cette fonction : on lui donne notre fenetre.
+#define M_CAM "_ZN15CameraWindowMng12enterReverseE5QRect"
+typedef int (*Cam)(QRect);
+HOOK(int, hook_cam, (QRect r), M_CAM) {
+    NEXT(Cam, M_CAM);
+    const QRect ours = px(cameraBox()); if (!cfg.full && dialScreen(QSize(r.right() + 1, r.bottom() + 1))) r = QRect(ours.x() & ~1, ours.y() & ~1, ours.width() & ~7, ours.height() & ~1);
+    return next ? next(r) : 0;
+}
+
 HOOK(void, hook_track, (QWidget *self, QPaintEvent *), "_ZN18ReverseTrackWidget10paintEventEP11QPaintEvent") { paintReverse(self); }
 
 struct Watcher : QObject {
+    Watcher() { startTimer(50); }
+    void timerEvent(QTimerEvent *) { canPoll.tick(shell && shell->wantsCar(), car.clock.elapsed()); }
     bool eventFilter(QObject *o, QEvent *e) {
         if ((e->type() == QEvent::Show || e->type() == QEvent::Move || e->type() == QEvent::Resize) && o->isWidgetType()) {
             fitStock(static_cast<QWidget *>(o));
@@ -705,6 +753,7 @@ struct Watcher : QObject {
 static void start() {
     cfg.load();
     QFontDatabase::addApplicationFont("/application/etc/miniui/Mukta-500.ttf"); QFontDatabase::addApplicationFont("/application/etc/miniui/Mukta-600.ttf");
+    QFont::insertSubstitution("Mini UI", "Droid Sans Fallback");                 // chinois, coreen, russe
     qApp->installEventFilter(new Watcher);
     QTimer *clock = new QTimer(qApp);                                            // heure des en-tetes d'origine
     QObject::connect(clock, &QTimer::timeout, [] { static int last = -1; int m = QTime::currentTime().minute(); if (m == last) return; last = m;

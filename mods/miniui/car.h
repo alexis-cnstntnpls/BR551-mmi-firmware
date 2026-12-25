@@ -32,7 +32,7 @@ struct CarData {
         static const int ids[FieldCount] = { 0x0AA, 0x1A0, 0x1D0, 0x2CA, 0x330, 0x3B4, 0x330, 0x0C8 };
         QMutexLocker l(&lock);
         QMap<int, CanFrame>::const_iterator it = frames.constFind(ids[k]);
-        if (it == frames.constEnd() || clock.elapsed() - it->at > 10000) return false;
+        if (it == frames.constEnd() || clock.elapsed() - it->at > (k == Outside ? 300000 : 10000)) return false;
         const uchar *d = it->d;
         switch (k) {
         case Rpm:      v = (d[5] * 256 + d[4]) / 4.0; return v < 9000;

@@ -3,6 +3,7 @@
 //   tap X Y       appui tactile          swipe X1 Y1 X2 Y2
 //   open NOM      lance une application (startcarplay, setup, camera, btphone...)
 //   recul A F R   affiche la vue recul : angle 0..68, capteurs avant et arriere (hex, 1 octet par capteur)
+//   lang XX       change la langue comme le menu (English, French, German, Russian, Korean...)
 //   tree          ecrit l'arbre des widgets dans /tmp/tree.txt
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QWidget>
@@ -43,14 +44,18 @@ static void run(const QByteArray &line) {
         mouse(QEvent::MouseButtonPress, p); mouse(QEvent::MouseMove, (p + q) / 2); mouse(QEvent::MouseMove, q); mouse(QEvent::MouseButtonRelease, q);
     } else if (a[0] == "open" && a.size() > 1) {
         for (QWidget *w : QApplication::allWidgets()) if (!qstrcmp(w->metaObject()->className(), "HomeView")) { QMetaObject::invokeMethod(w, "srcItemSelected", Q_ARG(QString, QString(a[1]))); break; }
+    } else if (a[0] == "lang" && a.size() > 1) {
+        // valeur interne de la langue, sous le nom que lui donne le firmware (French, German, Chinese_Cs...)
+        const QByteArray n = "setupLang" + a[1]; const QString *id = static_cast<const QString *>(dlsym(RTLD_DEFAULT, ("_ZN15SetupStrIdConst" + QByteArray::number(n.size()) + n + "E").constData())); if (!id) return;
+        reinterpret_cast<void (*)(const QString &)>(dlsym(RTLD_DEFAULT, "_ZN11SysLanguage11exeLanguageERK7QString"))(*id);
     } else if (a[0] == "recul") {
         // Vraie vue du firmware (fond + trajectoire + radars), alimentee comme par le MCU.
         static QWidget *v = 0;
-        if (a.size() < 4) { if (v) v->hide(); return; }
+        if (a.size() < 4) { if (v) v->deleteLater(); v = 0; return; }      // la vue garde la molette tant qu'elle existe
         if (!v) {
-            QWidget *top = 0; for (QWidget *w : QApplication::topLevelWidgets()) if (w->isVisible() && w->width() == 1024) top = w;
+            QWidget *top = 0; for (QWidget *w : QApplication::topLevelWidgets()) if (w->isVisible() && w->width() >= 640) top = w;
             v = static_cast<QWidget *>(calloc(1, 1024));
-            reinterpret_cast<void (*)(void *, const QRect &, QWidget *)>(dlsym(RTLD_DEFAULT, "_ZN11ReverseViewC1ERK5QRectP7QWidget"))(v, QRect(0, 0, 1024, 600), top);
+            reinterpret_cast<void (*)(void *, const QRect &, QWidget *)>(dlsym(RTLD_DEFAULT, "_ZN11ReverseViewC1ERK5QRectP7QWidget"))(v, top->rect(), top);
         }
         v->show(); v->raise();
         reinterpret_cast<void (*)(void *, int, int, int, int)>(dlsym(RTLD_DEFAULT, "_ZN11ReverseView10onMcuEventEiiii"))(v, 0, a[1].toInt(), a[2].toUInt(0, 16), a[3].toUInt(0, 16));

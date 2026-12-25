@@ -10,7 +10,9 @@
 | « XU » | Nom de la carte de référence Sunplus (`8368-xu`, `5_xu_demo`), pas de la puce | Lu |
 | Micrologiciel | client `BR551`, produit `X_0004_000b_`, SDK 13.0.1 | Lu |
 | Microcontrôleur | Séparé : il lit le CAN et les DIP, et parle à Linux en série à 115200 bauds. Un STM32F105 a été vu sur une box cousine | Lu / [forum](https://f30.bimmerpost.com/forums/showthread.php?t=1675929&page=23) |
-| Programme du microcontrôleur | `CMCU_G.bin` chez toi. Le firmware connaît une vingtaine de variantes (`BMCU`, `CMCU`, `NMCU`…) selon le véhicule | Lu |
+| Programme du microcontrôleur | `CMCU_G.bin` : 70 868 octets, non chiffré, code ARM chargé en 0x08007000, deux bus CAN. Le firmware connaît une vingtaine de variantes (`BMCU`, `CMCU`, `NMCU`…) selon le véhicule | Lu |
+| Définition de l'écran | Le chargeur la choisit au démarrage : 800 × 480 sur l'écran 6,5 pouces, pas le 1024 × 600 de `runtime.cfg` | Lu |
+| Connecteurs | CAN/alimentation, antenne, **caméra** (multibroche, le seul port USB sort par ce faisceau), LVDS entrée et sortie | Photo |
 | Référence du circuit imprimé | **Pas trouvée.** Il faut une photo de la carte | |
 
 **Pas de prise TP** (touch panel) sur cette box, contrairement à une « 8368 XU » d'une autre marque ([manuel](https://manuals.plus/ae/1005007053904590)).
@@ -27,8 +29,8 @@ D'après le [fil de référence](https://f30.bimmerpost.com/forums/showthread.ph
 3. Tenir **BACK** et rebrancher, jusqu'à voir la progression.
 
 Ce nom de fichier est bien présent dans le chargeur de ta box (Lu). Des utilisateurs disent avoir récupéré leur box ainsi, d'autres non.
-Garde `ISPBOOOT.BIN` sous la main avant tout flash, et vérifie que c'est bien celui de cette box. S'il s'appelle `ISPBOOT.BIN`, le nom cherché
-par le chargeur est `ISPBOOOT.BIN`, avec trois O.
+Ton `ISPBOOOT.BIN` (91 104 256 octets, MD5 `41b2d363d12ca14c4790c6b14e2dd846`) a été comparé au dump : les partitions sont identiques.
+C'est donc bien le fichier de secours de cette version. Garde-le sur une clé avant tout flash.
 
 ## DIP
 
@@ -43,6 +45,7 @@ La box n'a pas de prise pour une dalle. Deux pistes, aucune essayée :
 1. **Par USB, sans ouvrir la box.** Le noyau sait lire un pointeur USB simple (`usbhid`, `hid-generic`, `evdev` : Lu), et l'écran CarPlay accepte
    les appuis de type souris (Lu). Il faudrait une dalle GT911 et un petit microcontrôleur (type RP2040) qui se présente comme une souris à position
    absolue, plus un ajout dans `miniui` pour transmettre les appuis. Une dalle USB multipoint du commerce ne marcherait pas : il manque `hid-multitouch`.
+   Le seul port USB est déjà pris : il faudrait donc aussi un petit hub, à essayer d'abord avec une simple souris USB.
 2. **En I²C, par soudure.** Pilote Goodix GT9xx déjà chargé, adresse 0x5D : SCL GPIO 90, INT GPIO 91, RST GPIO 92, SDA GPIO 93 (Lu). Les pattes
    correspondantes de la puce sont inconnues et très fines. Déconseillé sans schéma.
 
@@ -65,5 +68,13 @@ Réglages > Forme du cadran. Tous les menus tiennent dedans. CarPlay a ses propr
 
 Racelogic liste pour la R56 : régime, vitesse, températures, carburant, batterie, angle volant, pression d'admission, frein
 ([PDF](https://www.racelogic.co.uk/_downloads/vbox/Vehicles/Other/Docs/Mini-(R56)%202006-2016.pdf)), sur le bus à 500 kbit/s, absent de la prise OBD.
-La donnée existe donc dans la voiture. **Reste à savoir si le microcontrôleur la transmet** : `mcu.log` le dira, et l'analyse de `CMCU_G.bin` peut-être avant.
+La donnée existe donc dans la voiture. **Le microcontrôleur sait la transmettre** (Lu dans `CMCU_G.bin`), mais seulement si on la demande :
+
+- `FF 55 0A FB` + identifiant sur 4 octets + 4 zéros + somme de contrôle : s'abonner (8 identifiants au plus, 0 = tout effacer).
+- Chaque trame reçue revient en message `0xFC`, que `mcusrv` passe déjà à l'interface. Le firmware d'origine ne demande que `0x663`.
+
+`miniui` fait cette demande quand la page Ma MINI est affichée (`canpoll.h`), pour une trame rapide et une lente à la fois : la file d'envoi du
+microcontrôleur n'a que 10 places, partagées avec la molette. Il n'émet rien sur le bus CAN de la voiture.
+**À vérifier** : que ces trames passent bien sur le bus auquel la box est branchée, et leurs échelles.
+
 L'interface n'affiche que ce qui arrive réellement.

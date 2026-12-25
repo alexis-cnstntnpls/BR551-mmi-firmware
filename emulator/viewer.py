@@ -3,7 +3,7 @@
 import os, re, struct, sys, zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 TMP = sys.argv[1]; PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 8368
-W, H = int(os.environ.get('EMU_W', 1024)), int(os.environ.get('EMU_H', 600))
+W, H = int(os.environ.get('EMU_W', 800)), int(os.environ.get('EMU_H', 480))
 PAGE = '''<!doctype html><meta charset=utf-8><title>BR551</title><style>
 body{margin:0;background:#1b1d21;color:#ccc;font:14px system-ui;display:flex;flex-direction:column;align-items:center;gap:12px;padding:16px}
 img{display:block;width:100%;background:#000;border-radius:6px;touch-action:none}button{background:#30343b;color:#eee;border:0;border-radius:6px;padding:8px 12px;font:inherit;cursor:pointer}
@@ -43,7 +43,7 @@ def command(c):
     m = re.fullmatch(r'can ([0-9a-fA-F]{1,3}) ([0-9a-fA-F]{16})', c)
     if m:
         d = struct.unpack('>2i', bytes.fromhex(m[2])); fifo('ctl', f'mcu 31 {int(m[1], 16)} 0 {d[0]} {d[1]}')
-    elif re.fullmatch(r'(knob|tap|swipe|open|recul|tree)[ \w]*', c): fifo('in', c)
+    elif re.fullmatch(r'(knob|tap|swipe|open|recul|lang|tree)[ \w]*', c): fifo('in', c)
 
 class Handler(BaseHTTPRequestHandler):
     def reply(self, body, kind):

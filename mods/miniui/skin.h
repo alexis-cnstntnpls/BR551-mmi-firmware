@@ -8,11 +8,11 @@ static const QColor PALE(200, 224, 230, 225), INK(10, 34, 46);                  
 // Sous-menus : bleu vif, reflet clair a bord net aux deux tiers.
 static const QImage &plainBackdrop() {
     static QImage im; static int made = -1;
-    if (made == cfg.backdrop && !im.isNull()) return im;
+    if (made == cfg.backdrop && im.size() == scr) return im;
     made = cfg.backdrop;
     const Backdrop &b = BACKDROPS[cfg.backdrop]; const bool blue = cfg.backdrop == 0; const QRectF all(0, 0, W, H);
     const QColor edge = blue ? QColor(8, 74, 116) : QColor(b.dark).lighter(120), body = blue ? QColor(18, 122, 146) : QColor(b.mid), shine = blue ? QColor(62, 184, 192) : QColor(b.light);
-    im = QImage(W, H, QImage::Format_RGB32); QPainter p(&im);
+    im = QImage(scr, QImage::Format_RGB32); QPainter p(&im); p.scale(sx(), sy());
     QLinearGradient g(0, 120, W, 0); g.setColorAt(0, edge); g.setColorAt(0.16, body); g.setColorAt(0.46, shine); g.setColorAt(0.58, shine); g.setColorAt(0.66, body); g.setColorAt(1, edge); p.fillRect(all, g);
     QLinearGradient v(0, 0, 0, H); v.setColorAt(0, QColor(6, 32, 66, 170)); v.setColorAt(0.4, QColor(6, 32, 66, 45)); v.setColorAt(1, QColor(6, 32, 66, 70)); p.fillRect(all, v);
     return im;
@@ -29,7 +29,7 @@ static void backBadge(QPainter &p, const QPointF &c, bool on) {
 static void sideArc(QPainter &p, qreal top, qreal bottom, bool back, qreal from, qreal to);
 // Meme arc sur un ecran d'origine, coupe entre la barre laterale et la page.
 static void stockArc(QPainter &p, QWidget *w) {
-    const QPoint o = w->mapTo(w->window(), QPoint(0, 0)); p.save(); p.translate(-o); sideArc(p, 96, H - 60, false, 0, 0); p.restore();
+    const QPoint o = w->mapTo(w->window(), QPoint(0, 0)); p.save(); p.translate(-o); p.scale(sx(), sy()); sideArc(p, 96, H - 60, false, 0, 0); p.restore();
 }
 // Arc lumineux a gauche des listes, parallele au bord du cadran, avec sa pastille de retour. Coordonnees d'ecran.
 static void sideArc(QPainter &p, qreal top, qreal bottom, bool back, qreal from = 0, qreal to = 0) {
@@ -79,8 +79,8 @@ HOOK(void, hook_bgi, (QWidget *self, QPaintEvent *e), M_BGI) {
     NEXT(Paint, M_BGI);
     if (self->width() < 640 || self->height() < 400) { if (next) next(self, e); return; }
     QPainter p(self); paintPlain(p, self);
-    const QString t = QTime::currentTime().toString(cfg.clock24 ? "HH:mm" : "h:mm"); QFont f("Mini UI"); f.setPixelSize(31);
-    p.setFont(f); p.setPen(QColor(Qt::white)); p.drawText(QRect(884 - self->mapTo(self->window(), QPoint(0, 0)).x() - 120, 26, 120, 44), Qt::AlignRight | Qt::AlignVCenter, t);
+    const QString t = QTime::currentTime().toString(cfg.clock24 ? "HH:mm" : "h:mm"); QFont f("Mini UI"); f.setPixelSize(qRound(31 * sy()));
+    p.setFont(f); p.setPen(QColor(Qt::white)); p.drawText(px(QRectF(740, 32, 126, 44)).translated(-self->mapTo(self->window(), QPoint(0, 0))), Qt::AlignRight | Qt::AlignVCenter, t);
     stockArc(p, self);
 }
 #define M_MASK "_ZN16SpMaskBackground10paintEventEP11QPaintEvent"
@@ -101,7 +101,7 @@ HOOK(void, hook_icon, (QWidget *self, QPaintEvent *e), M_ICON) {
     const bool on = (isDown && isDown(self)) || (checked && checked(self)) || (checkedP && checkedP(self));
     const QString n = self->objectName();
     if (n == "homeBtn") {
-        QPainter p(self); backBadge(p, QPointF(self->width() / 2.0, self->height() / 2.0), on);
+        QPainter p(self); p.scale(sx(), sy()); backBadge(p, QPointF(self->width() / 2.0 / sx(), self->height() / 2.0 / sy()), on);
     } else if (n == "CpStateBtn") {                                              // dans le coin, sous le compteur : invisible de toute facon
     } else if (label && (n == "okButton" || n == "cancelButton" || n == "otherButton") && !label(self).isEmpty()) {
         QPainter p(self); QFont f("Mini UI"); f.setPixelSize(qMin(36, self->height() / 2));
@@ -122,9 +122,17 @@ OPAQUE_PAGE(hook_phone, "_ZN9PhoneView10paintEventEP11QPaintEvent")
 OPAQUE_PAGE(hook_media, "_ZN11MediaViewUI10paintEventEP11QPaintEvent")               // noir opaque a l'origine : les films ont leur propre vue
 
 typedef void (*Item)(const void *, QPainter *, const QStyleOptionViewItem &, const QModelIndex &);
+static QString rowText;                                                         // libelle entier de la ligne en cours
+static int rowEnd = 0;                                                          // ou commence la commande posee sur la ligne
+static int labelEnd(const QStyleOptionViewItem &o, const QModelIndex &i) {
+    const QAbstractItemView *v = qobject_cast<const QAbstractItemView *>(o.widget); QWidget *w = v ? v->indexWidget(i) : 0; if (!w) return 0;
+    int x = w->width(); const QList<QWidget *> c = w->findChildren<QWidget *>(QString(), Qt::FindDirectChildrenOnly);
+    for (int k = 0; k < c.size(); k++) if (!c[k]->isHidden()) x = qMin(x, strstr(c[k]->metaObject()->className(), "OnoffBtn") ? c[k]->x() + c[k]->width() - 60 : c[k]->x());      // case a cocher : a droite de son cadre
+    return o.rect.x() + x - 12;
+}
 #define LIST(fn, m) HOOK(void, fn, (const void *self, QPainter *p, const QStyleOptionViewItem &o, const QModelIndex &i), m) { \
     NEXT(Item, m); const bool on = o.state & QStyle::State_Selected; if (on) p->fillRect(o.rect.adjusted(0, 2, 0, -2), PALE); \
-    inRow = on; inList = true; if (next) next(self, p, o, i); inRow = inList = false; }
+    inRow = on; inList = true; rowText = i.data(Qt::DisplayRole).toString(); rowEnd = labelEnd(o, i); if (next) next(self, p, o, i); inRow = inList = false; }
 LIST(hook_l1, "_ZNK17SetupItemDelegate5paintEP8QPainterRK20QStyleOptionViewItemRK11QModelIndex")
 LIST(hook_l2, "_ZNK15SPStyleDelegate5paintEP8QPainterRK20QStyleOptionViewItemRK11QModelIndex")
 LIST(hook_l3, "_ZNK19ComListViewDelegate5paintEP8QPainterRK20QStyleOptionViewItemRK11QModelIndex")
@@ -132,9 +140,25 @@ LIST(hook_l4, "_ZNK13styleDelegate5paintEP8QPainterRK20QStyleOptionViewItemRK11Q
 
 #define M_TXT "_ZN6QLabel7setTextERK7QString"
 typedef void (*Txt)(QWidget *, const QString &);
-HOOK(void, hook_txt, (QWidget *self, const QString &t), M_TXT) { NEXT(Txt, M_TXT); if (next) next(self, !self->objectName().compare("title", Qt::CaseInsensitive) ? t.toUpper() : t); }
+HOOK(void, hook_txt, (QWidget *self, const QString &t), M_TXT) { NEXT(Txt, M_TXT); if (next) next(self, !self->objectName().compare("title", Qt::CaseInsensitive) ? upper(t) : t); if (self->isVisible() && (self->objectName() == "message" || self->objectName() == "label_title")) fitText(static_cast<QLabel *>(self)); }
 
 // Pas de separateurs entre les lignes dans l'ID6.
+// Lignes de liste : un libelle trop long est reduit, puis coupe en deux lignes, au lieu de deborder sur ses voisines.
+#define M_DT "_ZN8QPainter8drawTextERK5QRectiRK7QStringPS0_"
+typedef void (*Dt)(QPainter *, const QRect &, int, const QString &, QRect *);
+HOOK(void, hook_dt, (QPainter *self, const QRect &r0, int f, const QString &text, QRect *b), M_DT) {
+    NEXT(Dt, M_DT); if (!next) return;
+    QRect r = r0; if (inList && rowEnd > r.x() + 60 && r.right() > rowEnd) r.setRight(rowEnd);
+    QString t = text; if (inList && t.contains('\n') && rowText.simplified().startsWith(t.simplified())) t = rowText.simplified();     // deja coupe, parfois tronque, par l'original
+    const QFont was = self->font(); int s = was.pixelSize() > 0 ? was.pixelSize() : QFontInfo(was).pixelSize();
+    if (!inList || r.width() < 40 || QFontMetrics(was).width(t) <= r.width()) { next(self, r, f, t, b); return; }
+    QFont g = was; const int full = s;
+    for (; s > full * 4 / 5; s--) { g.setPixelSize(s); if (QFontMetrics(g).width(t) <= r.width()) break; }
+    if (QFontMetrics(g).width(t) > r.width()) for (s = full * 4 / 5; s > 13; s--) {
+        g.setPixelSize(s); const QRect need = QFontMetrics(g).boundingRect(QRect(0, 0, r.width(), 1000), Qt::TextWordWrap, t); if (need.width() <= r.width() && need.height() <= r.height()) break;
+    }
+    self->setFont(g); next(self, r, f | Qt::TextWordWrap, t, b); self->setFont(was);
+}
 #define M_LINES "_ZN8QPainter9drawLinesEPK5QLinei"
 typedef void (*Lines)(QPainter *, const QLine *, int);
 HOOK(void, hook_lines, (QPainter *self, const QLine *l, int n), M_LINES) { NEXT(Lines, M_LINES); if (!inList && next) next(self, l, n); }
