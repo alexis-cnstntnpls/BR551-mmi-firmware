@@ -6,9 +6,8 @@
 
 | | | Source |
 |---|---|---|
-| Puce principale | Sunplus 8368, Cortex-A7, boîtier eLQFP-128. Deux puces possibles, à départager par le marquage : | |
-| → SPHE8368-U | 128 Mo de DDR2 intégrée, LVDS simple ou MIPI. Le firmware est compilé dans un dossier `8368-U` | [Sunplus](https://w3.sunplus.com/products/sphe8368-U.asp) / Lu |
-| → SPHE8368-XU (`-2U`, `-4U`) | 256 ou 512 Mo de DDR3 intégrée, LVDS double. La configuration des broches s'appelle `5_xu_demo` | [Sunplus](https://w3.sunplus.com/products/sphe8368-XU.asp) / Lu |
+| Concepteur | « GPlink » (Lu : `CPIcon_gplink.png`, `#gplink added`). Il fait aussi les box Andream, Carlinkit, IndiWork et BimmerTech Prime | Lu / [forum](https://f30.bimmerpost.com/forums/showthread.php?t=1675929) |
+| Puce principale | Très probablement Sunplus **SPHE8368-XU** : Cortex-A7, eLQFP-128, 256 ou 512 Mo de DDR3 intégrée, LVDS double. Chargeur, noyau et SDK sont compilés pour `gemini_8368_XU`. La 8368-U (128 Mo) n'est pas exclue : le marquage ou la mémoire vue par Linux trancheront | Lu / [Sunplus](https://w3.sunplus.com/products/sphe8368-XU.asp) |
 | Ports USB | Deux déclarés : alimentation commandée par les GPIO 7 et 87. L'un sort par le faisceau, l'autre sert sans doute au Wi-Fi (puce 8811CU, USB) | Lu |
 | Micrologiciel | client `BR551`, produit `X_0004_000b_`, SDK 13.0.1 | Lu |
 | Microcontrôleur | Séparé : il lit le CAN et les DIP, et parle à Linux en série à 115200 bauds. Un STM32F105 a été vu sur une box cousine | Lu / [forum](https://f30.bimmerpost.com/forums/showthread.php?t=1675929&page=23) |
@@ -40,28 +39,57 @@ Le microcontrôleur les lit et transmet le type de véhicule. Le firmware ne con
 (« 7 sur ON », « 6, 7, 8 sur ON », « 4 sur ON ») : seule compte l'étiquette de **ta** box. L'aide intégrée cite le DIP 8 pour le micro.
 Alimentation coupée avant d'y toucher.
 
+## Cartes de la même famille
+
+Aucune photo de la version CIC trouvée. Deux cartes NBT du même concepteur sont photographiées recto verso dans le
+[4e message du fil Andream](https://f30.bimmerpost.com/forums/showpost.php?p=25544319&postcount=4) : `GPBMW-1901-B` (2019) et `GPNBT-2001HB` (2020).
+Vu dessus, à vérifier sur la tienne :
+
+- **STM32F105RBT6** pour le CAN, avec un connecteur de programmation à 8 trous `J1` à côté.
+- **U13**, 8 pattes, marquage lu « …3959 » : puce d'authentification Apple MFI337S3959, en I²C. Présente sur les deux.
+- `CONN4`, `CONN5`, `CONN7` : trois rangées vides de 4 pastilles. Usage non marqué. Une console série est possible, à mesurer.
+- `J2` + `U29` vides : entrée HDMI. Le connecteur 12 broches de 2019 est l'entrée vidéo « 360 IN » (VGA). Aucun des deux n'est tactile.
+- Aucun emplacement marqué TP, CTP ou TOUCH.
+
+Le [manuel CIC](https://www.automeedia.ee/media/automeedia-1/product/tooted/Carplay/BMW_carplay_AM/CIC%20carplay%20user%20manual.pdf) de cette famille cite la
+R56 : prise « Camera » = USB, caméras avant et arrière, 12 V et masse. DIP pour l'écran 6,5 pouces : `00010000`.
+
+## Sonder la box sans la flasher
+
+Au branchement d'une clé USB, la box exécute en root `gemn_auto.sh` s'il est à la racine (Lu : `/etc/usb_action_8368-U`). Confirmé en vrai sur un autoradio de
+la même plateforme ([eannon-x3-fw-reverse](https://github.com/galonga/eannon-x3-fw-reverse)), pas encore sur celle-ci.
+
+[`tools/diag-usb/gemn_auto.sh`](../tools/diag-usb/gemn_auto.sh) s'en sert, en lecture seule :
+
+1. Clé en FAT32, avec une table de partitions MBR. Copier `gemn_auto.sh` à la racine.
+2. Contact mis, box démarrée : brancher la clé et attendre deux minutes.
+3. Rapporter `diag-1.txt`. S'il se termine par `FIN`, tout a été lu.
+
+**Même mécanisme, même danger** : n'importe quelle clé contenant ce fichier commande la box. Sur l'appareil voisin, lire `/proc/tty/driver` ou l'état de `mcusrv`
+a provoqué un redémarrage. Le script évite ces lectures.
+
 ## Tactile
 
-La box n'a pas de prise pour une dalle, et son seul port USB est pris et encastré. Aucune de ces pistes n'a été essayée.
+La box n'a pas de prise pour une dalle, et son seul port USB est pris et encastré. Rien n'a été essayé.
 
-**Rien n'indique que le fabricant ait prévu le tactile sur cette box.** Aucun manuel trouvé n'en parle, et deux acheteurs de la version EVO, dont la voiture a
-un écran tactile, signalent qu'il ne marche pas ([avis de l'annonce](https://fr.aliexpress.com/item/1005001298158968.html)). Le pilote Goodix vient
-plutôt du kit de développement Sunplus. Schéma, brochage de la puce et photo de cette carte : introuvables en ligne. Le plus proche est la section
-« Internals (PCB) » du [fil Andream](https://f30.bimmerpost.com/forums/showthread.php?t=1675929), box de la même famille (à ouvrir soi-même, le forum refuse les robots).
+**Rien n'indique que le fabricant ait prévu le tactile ici.** Le pilote Goodix vient du kit Sunplus : l'autoradio cité plus haut charge le même fichier.
+Des acheteurs de la version EVO, dont l'écran d'origine est tactile, signalent qu'il ne marche pas ([avis](https://fr.aliexpress.com/item/1005001298158968.html)).
+L'[Ampire LDS-CIC-MINI](https://pdf.ampire.de/ampire/LDS-CIC-MINI_englisch.pdf), autre fabricant, a bien une prise « TOUCH », sans brochage publié.
 
-À titre de comparaison, l'interface Ampire LDS-CIC-MINI, faite pour les MINI CIC, porte une prise « TOUCH »
-([schéma](https://pdf.ampire.de/ampire/LDS-CIC-MINI_englisch.pdf)). Son brochage n'y est pas donné et rien ne prouve que sa carte ressemble à celle-ci.
+La box a deux bus I²C (Lu) :
 
-1. **Par Wi-Fi (la plus propre).** Une dalle capacitive et un petit module placés derrière le compteur, alimentés sur place. Le module rejoint le
-   Wi-Fi de CarPlay et envoie les appuis à `miniui`, qui les rejoue : aucun câble jusqu'à la box. Ce réseau est en **5 GHz, canal 36 ou 149, WPA2**,
-   avec adresses automatiques (Lu) : il faut donc un module 5 GHz comme l'ESP32-C5, pas un ESP32 courant.
-   À vérifier : que ce Wi-Fi reste allumé hors CarPlay sans fil, et le délai ressenti.
-2. **Par le bus CAN.** Le firmware sait déjà recevoir des appuis du microcontrôleur (message série de type 5 : état, X et Y sur 12 bits), mais
-   `CMCU_G.bin` n'en envoie jamais. Il faudrait passer par le relais de trames décrit plus bas, et émettre sur le bus de la voiture. Déconseillé.
-3. **En I²C, par soudure.** Pilote Goodix GT9xx déjà chargé, adresse 0x5D : SCL GPIO 90, INT GPIO 91, RST GPIO 92, SDA GPIO 93 (Lu). Pattes
-   inconnues et très fines, et un câble à tirer jusqu'à l'écran. SCL et SDA se changent dans `runtime.cfg` (`i2c_gpio_scl`, `i2c_gpio_sda`), donc
-   d'autres GPIO plus accessibles conviendraient ; INT et RST sont fixés dans le pilote. Repères connus sur la carte : GPIO 86 = allumage de la dalle,
-   87 = alimentation USB, 52 = Wi-Fi, 53 = Bluetooth.
+| Bus | Broches | Utilisé par |
+|---|---|---|
+| 0 | contrôleur matériel `I2CM0` | puce Apple, adresse 0x11 |
+| 1 | GPIO 90 (SCL) et 93 (SDA) | pilote Goodix, adresse 0x5D, INT = GPIO 91, RST = GPIO 92 |
+
+1. **Bus 0, à la puce Apple (la plus prometteuse).** Ses pattes, ou mieux ses résistances de rappel, donnent un accès soudable au bus. Brochage de la
+   MFI337S3959 : 1 masse, 2 SDA, 6 SCL, 7 RST, 8 alimentation ([source](https://www.scribd.com/document/788716746/MFI337S3959), à recouper au multimètre).
+   Une GT911 (0x5D ou 0x14) n'entre pas en conflit d'adresse. Le pilote d'origine ne regarde pas ce bus : `miniui` devrait lire la dalle par `/dev/i2c-0`,
+   sans INT ni RST. **Risque : perturber ce bus empêche CarPlay de s'authentifier.** Pour aller jusqu'à l'écran, un circuit de prolongation I²C isole le câble.
+2. **Bus 1, celui du pilote.** Rien à programmer, mais il faut retrouver les GPIO 90 à 93 sur la carte. SCL et SDA se déplacent dans `runtime.cfg`, pas INT et RST.
+   Repères : GPIO 86 = allumage de la dalle, 87 = alimentation USB, 52 = Wi-Fi, 53 = Bluetooth.
+3. **Par Wi-Fi.** Module 5 GHz (type ESP32-C5) derrière le compteur, sans câble vers la box. Écarté pour l'instant.
 
 Dalle d'origine : 6,5 pouces, 143,4 × 79,3 mm si c'est le format courant (à mesurer). La dalle tactile se glisserait entre l'écran et le compteur :
 ne rien acheter avant d'avoir mesuré la place.
