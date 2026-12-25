@@ -43,6 +43,7 @@ avec ou sans nos modifications; l'interface d'origine prend alors le relais, rel
 
 - **miniui** : accueil à la manière de l'iDrive 6 des MINI, réglages, scrap de tout l'écran, caméra de recul. Les menus d'origine gardent leurs
   fonctions et leurs textes, seule leur apparence change (`skin.h`).
+- **Cadran rond** : tous les écrans tiennent dans la partie visible sous le compteur. À ajuster dans Réglages > Forme du cadran.
 - **Ta photo** : `voiture.png` (détourée) ou `voiture.jpg` sur une clé USB, puis Réglages > Photo de la voiture. Ou `--photo` à la construction.
 - **carplay-audio** : l'iPhone demande jusqu'à 2 s de tampon et la box obéit; le correctif plafonne cette demande.
 - Les annonces vocales chinoises sont remplacées par les anglaises, ce qui libère 2 Mo.
@@ -56,7 +57,7 @@ Police : Mukta (SIL OFL), renommée. Autorisation et anti-copie (`test_pub.key`,
 - Plantage : l'interface d'origine prend le relais aussitôt.
 - Écran figé : après trois démarrages interrompus avant 20 s, le suivant se fait avec l'interface d'origine.
 - Retour volontaire : Réglages > À propos, appuyer, redémarrer (vaut pour un démarrage).
-- Box qui ne démarre plus : `ISPBOOOT.BIN` et touche BACK, voir [docs/MATERIEL.md](../docs/MATERIEL.md). **À demander au vendeur avant de flasher.**
+- Box qui ne démarre plus : `ISPBOOOT.BIN` et touche BACK, voir [docs/MATERIEL.md](../docs/MATERIEL.md). **À avoir sous la main avant de flasher.**
 
 Ce filet couvre l'interface, pas une coupure de courant pendant le flash.
 

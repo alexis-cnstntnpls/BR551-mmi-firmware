@@ -1,6 +1,7 @@
 // Habillage iDrive 6 des ecrans d'origine : memes fonctions, memes textes, seuls les fonds et couleurs changent.
 // Les ecrans video (CarPlay, Android Auto, AirPlay, camera, films) ne sont pas touches : leur fond doit rester transparent.
 #pragma once
+#include "frame.h"
 
 static const QColor PALE(200, 224, 230, 225), INK(10, 34, 46);                    // bandeau de selection et son texte
 
@@ -20,31 +21,40 @@ static void paintPlain(QPainter &p, QWidget *w) {
     const QImage &im = plainBackdrop(); const QPoint o = w->mapTo(w->window(), QPoint(0, 0));
     if (w->window()->size() == im.size()) p.drawImage(QPoint(0, 0), im, QRect(o, w->size())); else p.drawImage(w->rect(), im);
 }
-// Arc lumineux a gauche des listes, avec sa pastille de retour.
-static void sideArc(QPainter &p, qreal x, qreal top, qreal bottom, bool back, qreal from = 0, qreal to = 0) {
+static void backBadge(QPainter &p, const QPointF &c, bool on) {
+    p.setRenderHint(QPainter::Antialiasing); p.setPen(Qt::NoPen); p.setBrush(on ? PALE : QColor(44, 143, 166, 235)); p.drawEllipse(c, 21, 21);
+    QPainterPath v(c + QPointF(4, -9)); v.lineTo(c + QPointF(-5, 0)); v.lineTo(c + QPointF(4, 9));
+    p.setBrush(Qt::NoBrush); p.setPen(QPen(on ? INK : QColor(Qt::white), 4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)); p.drawPath(v);
+}
+static void sideArc(QPainter &p, qreal top, qreal bottom, bool back, qreal from, qreal to);
+// Meme arc sur un ecran d'origine, coupe entre la barre laterale et la page.
+static void stockArc(QPainter &p, QWidget *w) {
+    const QPoint o = w->mapTo(w->window(), QPoint(0, 0)); p.save(); p.translate(-o); sideArc(p, 96, H - 60, false, 0, 0); p.restore();
+}
+// Arc lumineux a gauche des listes, parallele au bord du cadran, avec sa pastille de retour. Coordonnees d'ecran.
+static void sideArc(QPainter &p, qreal top, qreal bottom, bool back, qreal from = 0, qreal to = 0) {
     p.setRenderHint(QPainter::Antialiasing); p.setBrush(Qt::NoBrush);
-    QPainterPath a(QPointF(x, top)); a.quadTo(x - 34, (top + bottom) / 2, x, bottom);
+    QPainterPath a; for (int i = 0; i <= 40; i++) { const qreal y = top + (bottom - top) * i / 40; const QPointF q(leftAt(y, 64), y); if (i) a.lineTo(q); else a.moveTo(q); }
     p.setPen(QPen(QColor(134, 250, 246), 5, Qt::SolidLine, Qt::RoundCap)); p.drawPath(a);
     if (to > from) {                                                            // second arc : partie visible de la liste
         QPainterPath in; for (int i = 0; i <= 12; i++) { QPointF q = a.pointAtPercent(from + (to - from) * i / 12) + QPointF(9, 0); if (i) in.lineTo(q); else in.moveTo(q); }
         p.setPen(QPen(Qt::white, 3, Qt::SolidLine, Qt::RoundCap)); p.drawPath(in);
     }
     if (!back) return;
-    const QPointF c(x - 44, (top + bottom) / 2);
-    p.setPen(Qt::NoPen); p.setBrush(QColor(44, 143, 166, 235)); p.drawEllipse(c, 21, 21);
-    QPainterPath v(c + QPointF(4, -9)); v.lineTo(c + QPointF(-5, 0)); v.lineTo(c + QPointF(4, 9));
-    p.setBrush(Qt::NoBrush); p.setPen(QPen(Qt::white, 4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)); p.drawPath(v);
+    const QPointF c(leftAt(H / 2, 64) - 36, H / 2);
+    backBadge(p, c, false);
 }
 
 static QString restyle(const QString &in, const QString &name) {
     QString s = in; const QString accent = cfg.color().name();
     static const char *black[] = { "background-color:black", "background-color: black", "background:black", "background: black" };
     for (int i = 0; i < COUNT(black); i++) s.replace(black[i], "background:transparent");
+    s.replace("30pt", "22pt");
     const bool list = s.contains("::item:selected");                              // texte fonce sur bandeau pale; ailleurs, accent
     s.replace("color: red", "color: " + (list ? INK.name() : accent)); s.replace("color:red", "color:" + (list ? INK.name() : accent)); s.replace("color:rgb(255,0,0)", "color:" + accent);
     s.replace("rgb(0, 170, 255)", "rgba(214,233,247,205)"); s.replace("rgb(31, 137, 228)", "rgba(214,233,247,205)"); s.replace("rgb(118, 118, 118)", "rgba(16,44,76,120)"); s.replace("rgb(118,118,118)", "rgba(16,44,76,120)"); s.replace("rgb(37, 37, 36)", "rgba(16,44,76,120)");
     s.replace("color:rgb(65,212,235)", "color:white");
-    if (name == "title" && !s.contains('{')) s += ";font-weight:bold;qproperty-alignment:'AlignLeft|AlignVCenter';";
+    if (!name.compare("title", Qt::CaseInsensitive) && !s.contains('{')) s += ";font-weight:bold;qproperty-alignment:'AlignLeft|AlignVCenter';";
     return s;
 }
 #define M_CSS "_ZN7QWidget13setStyleSheetERK7QString"
@@ -55,12 +65,12 @@ HOOK(void, hook_css, (QWidget *self, const QString &s), M_CSS) { NEXT(Css, M_CSS
 static bool inRow = false, inList = false;
 #define M_PEN "_ZN8QPainter6setPenERK6QColor"
 typedef void (*Pen)(QPainter *, const QColor &);
-HOOK(void, hook_pen, (QPainter *self, const QColor &c), M_PEN) { NEXT(Pen, M_PEN); if (next) next(self, c.rgba() == 0xffff0000 ? inRow ? INK : cfg.color() : c); }
+HOOK(void, hook_pen, (QPainter *self, const QColor &c), M_PEN) { NEXT(Pen, M_PEN); if (next) next(self, c.rgba() == 0xffff0000 ? inRow ? INK : cfg.color() : inRow && c.lightness() > 215 ? INK : c); }
 #define M_PEN2 "_ZN8QPainter6setPenERK4QPen"
 typedef void (*Pen2)(QPainter *, const QPen &);
 HOOK(void, hook_pen2, (QPainter *self, const QPen &c), M_PEN2) {
     NEXT(Pen2, M_PEN2); if (!next) return;
-    if (c.color().rgba() == 0xffff0000) { QPen a(c); a.setColor(inRow ? INK : cfg.color()); next(self, a); } else next(self, c);
+    if (c.color().rgba() == 0xffff0000 || (inRow && c.color().lightness() > 215)) { QPen a(c); a.setColor(inRow ? INK : cfg.color()); next(self, a); } else next(self, c);
 }
 
 typedef void (*Paint)(QWidget *, QPaintEvent *);
@@ -70,17 +80,18 @@ HOOK(void, hook_bgi, (QWidget *self, QPaintEvent *e), M_BGI) {
     if (self->width() < 640 || self->height() < 400) { if (next) next(self, e); return; }
     QPainter p(self); paintPlain(p, self);
     const QString t = QTime::currentTime().toString(cfg.clock24 ? "HH:mm" : "h:mm"); QFont f("Mini UI"); f.setPixelSize(31);
-    p.setFont(f); p.setPen(QColor(Qt::white)); p.drawText(QRect(self->width() - 150, 14, 120, 44), Qt::AlignRight | Qt::AlignVCenter, t);
+    p.setFont(f); p.setPen(QColor(Qt::white)); p.drawText(QRect(884 - self->mapTo(self->window(), QPoint(0, 0)).x() - 120, 26, 120, 44), Qt::AlignRight | Qt::AlignVCenter, t);
+    stockArc(p, self);
 }
 #define M_MASK "_ZN16SpMaskBackground10paintEventEP11QPaintEvent"
 HOOK(void, hook_mask, (QWidget *self, QPaintEvent *e), M_MASK) {
     NEXT(Paint, M_MASK);
     const QString n = self->objectName();
-    if (n == "barBackground") { QPainter p(self); paintPlain(p, self); sideArc(p, self->width() - 8, 90, self->height() - 90, true); }
-    else if (n.startsWith("line_") || ((n == "background" || n == "maskBackground") && self->width() >= 640)) { QPainter p(self); paintPlain(p, self); }
+    if (n == "barBackground") { QPainter p(self); paintPlain(p, self); stockArc(p, self); }
+    else if (n.startsWith("line_") || ((n == "background" || n == "maskBackground") && self->width() >= 640)) { QPainter p(self); paintPlain(p, self); stockArc(p, self); }
     else if (n == "dialog") {
         QPainter p(self); p.setRenderHint(QPainter::Antialiasing); p.setPen(Qt::NoPen); p.setBrush(PALE); p.drawRoundedRect(self->rect(), 6, 6);
-    } else if (next) next(self, e);
+    } else if (self->height() > 2 && next) next(self, e);                      // les filets de 1 px sont des separateurs
 }
 #define M_ICON "_ZN12SpIconButton10paintEventEP11QPaintEvent"
 HOOK(void, hook_icon, (QWidget *self, QPaintEvent *e), M_ICON) {
@@ -90,10 +101,8 @@ HOOK(void, hook_icon, (QWidget *self, QPaintEvent *e), M_ICON) {
     const bool on = (isDown && isDown(self)) || (checked && checked(self)) || (checkedP && checkedP(self));
     const QString n = self->objectName();
     if (n == "homeBtn") {
-        QPainter p(self); p.setRenderHint(QPainter::Antialiasing); const QPointF c(self->width() / 2.0, self->height() / 2.0);
-        if (on) { p.setPen(Qt::NoPen); p.setBrush(PALE); p.drawEllipse(c, 27, 27); }
-        glyph(p, "home", QRectF(c.x() - 18, c.y() - 18, 36, 36), on ? INK : QColor(Qt::white));
-    } else if (n == "CpStateBtn") { QPainter p(self); glyph(p, "carplay", self->rect().adjusted(5, 5, -5, -5), QColor(255, 255, 255, 120));
+        QPainter p(self); backBadge(p, QPointF(self->width() / 2.0, self->height() / 2.0), on);
+    } else if (n == "CpStateBtn") {                                              // dans le coin, sous le compteur : invisible de toute facon
     } else if (label && (n == "okButton" || n == "cancelButton" || n == "otherButton") && !label(self).isEmpty()) {
         QPainter p(self); QFont f("Mini UI"); f.setPixelSize(qMin(36, self->height() / 2));
         p.fillRect(self->rect(), on ? PALE : QColor(16, 44, 76, 110)); p.fillRect(QRect(0, self->height() - 2, self->width(), 2), QColor(255, 255, 255, 150));
@@ -104,7 +113,7 @@ HOOK(void, hook_icon, (QWidget *self, QPaintEvent *e), M_ICON) {
 #define M_RET "_ZN14SpHorStrButton10paintEventEP11QPaintEvent"
 HOOK(void, hook_ret, (QWidget *self, QPaintEvent *e), M_RET) {
     NEXT(Paint, M_RET);
-    if (self->objectName() != "returnBtn") { if (next) next(self, e); return; }
+    if (self->objectName().compare("returnBtn", Qt::CaseInsensitive)) { if (next) next(self, e); return; }
     QPainter p(self); glyph(p, "home", QRectF(self->width() - 46, (self->height() - 32) / 2.0, 32, 32), QColor(Qt::white));
 }
 #define OPAQUE_PAGE(fn, m) HOOK(void, fn, (QWidget *self, QPaintEvent *), m) { QPainter p(self); paintPlain(p, self); }
@@ -123,7 +132,7 @@ LIST(hook_l4, "_ZNK13styleDelegate5paintEP8QPainterRK20QStyleOptionViewItemRK11Q
 
 #define M_TXT "_ZN6QLabel7setTextERK7QString"
 typedef void (*Txt)(QWidget *, const QString &);
-HOOK(void, hook_txt, (QWidget *self, const QString &t), M_TXT) { NEXT(Txt, M_TXT); if (next) next(self, self->objectName() == "title" ? t.toUpper() : t); }
+HOOK(void, hook_txt, (QWidget *self, const QString &t), M_TXT) { NEXT(Txt, M_TXT); if (next) next(self, !self->objectName().compare("title", Qt::CaseInsensitive) ? t.toUpper() : t); }
 
 // Pas de separateurs entre les lignes dans l'ID6.
 #define M_LINES "_ZN8QPainter9drawLinesEPK5QLinei"
@@ -131,8 +140,7 @@ typedef void (*Lines)(QPainter *, const QLine *, int);
 HOOK(void, hook_lines, (QPainter *self, const QLine *l, int n), M_LINES) { NEXT(Lines, M_LINES); if (!inList && next) next(self, l, n); }
 
 // Interrupteurs : case a cocher. Etat a l'octet +24, inactif a l'octet +25 (lus dans paintEvent et mouseReleaseEvent d'origine).
-static void checkbox(QWidget *w) {
-    const char *o = reinterpret_cast<const char *>(w); const bool on = o[24], off = o[25];
+static void checkbox(QWidget *w, bool on, bool off) {
     QPainter p(w); p.setRenderHint(QPainter::Antialiasing); if (off) p.setOpacity(0.4);
     const QRectF b(w->width() - 46, (w->height() - 34) / 2.0, 34, 34);
     p.setPen(QPen(Qt::white, 3)); p.setBrush(QColor(8, 58, 82, 215)); p.drawRoundedRect(b, 5, 5);
@@ -140,8 +148,12 @@ static void checkbox(QWidget *w) {
     QPainterPath v(QPointF(b.x() + 8, b.y() + 18)); v.lineTo(b.x() + 15, b.y() + 25); v.lineTo(b.x() + 27, b.y() + 10);
     p.setBrush(Qt::NoBrush); p.setPen(QPen(Qt::white, 4.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)); p.drawPath(v);
 }
-HOOK(void, hook_sw1, (QWidget *self, QPaintEvent *), "_ZN8OnoffBtn10paintEventEP11QPaintEvent") { checkbox(self); }
-HOOK(void, hook_sw2, (QWidget *self, QPaintEvent *), "_ZN10smartPhone8OnoffBtn10paintEventEP11QPaintEvent") { checkbox(self); }
+HOOK(void, hook_sw1, (QWidget *self, QPaintEvent *), "_ZN8OnoffBtn10paintEventEP11QPaintEvent") { const char *o = reinterpret_cast<const char *>(self); checkbox(self, o[24], o[25]); }
+HOOK(void, hook_sw2, (QWidget *self, QPaintEvent *), "_ZN10smartPhone8OnoffBtn10paintEventEP11QPaintEvent") { const char *o = reinterpret_cast<const char *>(self); checkbox(self, o[24], o[25]); }
+HOOK(void, hook_sw3, (QWidget *self, QPaintEvent *), "_ZN12SpLockButton10paintEventEP11QPaintEvent") {
+    typedef bool (*Is)(const void *); static Is down = sym<Is>("_ZNK12SpLockButton6isDownEv"), dis = sym<Is>("_ZNK12SpLockButton12disableStateEv");
+    checkbox(self, down && !down(self), dis && dis(self));                     // "enfonce" veut dire arrete
+}
 HOOK(void, hook_slide, (QAbstractSlider *self, QPaintEvent *), "_ZN6Slider10paintEventEP11QPaintEvent") {
     QPainter p(self); p.setRenderHint(QPainter::Antialiasing);
     const qreal y = self->height() / 2.0, l = 12, r = self->width() - 12, span = qMax(1, self->maximum() - self->minimum()), x = l + (r - l) * (self->value() - self->minimum()) / span;

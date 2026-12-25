@@ -6,11 +6,11 @@ TMP = sys.argv[1]; PORT = int(sys.argv[2]) if len(sys.argv) > 2 else 8368
 W, H = int(os.environ.get('EMU_W', 1024)), int(os.environ.get('EMU_H', 600))
 PAGE = '''<!doctype html><meta charset=utf-8><title>BR551</title><style>
 body{margin:0;background:#1b1d21;color:#ccc;font:14px system-ui;display:flex;flex-direction:column;align-items:center;gap:12px;padding:16px}
-img{width:min(100%,1024px);background:#000;border-radius:6px;touch-action:none}button{background:#30343b;color:#eee;border:0;border-radius:6px;padding:8px 12px;font:inherit;cursor:pointer}
+img{display:block;width:100%;background:#000;border-radius:6px;touch-action:none}button{background:#30343b;color:#eee;border:0;border-radius:6px;padding:8px 12px;font:inherit;cursor:pointer}
 div{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;max-width:1024px}</style>
-<img id=s draggable=false alt="ecran de la box">
+<p id=b style="position:relative;margin:0;width:min(100%,1024px);touch-action:none"><img id=s draggable=false alt="ecran de la box"><svg id=m viewBox="0 0 1024 600" preserveAspectRatio=none style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none"><path fill=#101113 fill-rule=evenodd d="M0 0H1024V600H0ZM46 300a466 496 0 1 0 932 0a466 496 0 1 0 -932 0Z"/></svg></p>
 <div><button data-c="knob 0">&#8634; molette</button><button data-c="knob 4">appui</button><button data-c="knob 1">molette &#8635;</button><button data-c="knob 3">retour</button><button data-c="knob 2">accueil</button><button data-c="knob 5">menu</button></div>
-<div><button data-c="open setup">r&eacute;glages d'origine</button><button data-c="recul 34 1f1f1f1f 1f1f1f1f">recul, libre</button><button data-c="recul 56 1f1f1f1f 1f0c0200">recul, obstacle</button><button data-c="recul">fin du recul</button><button id=car>simuler la voiture</button></div>
+<div><button data-c="open setup">r&eacute;glages d'origine</button><button data-c="recul 34 1f1f1f1f 1f1f1f1f">recul, libre</button><button data-c="recul 56 1f1f1f1f 1f0c0200">recul, obstacle</button><button data-c="recul">fin du recul</button><button id=rond>cadran rond</button><button id=car>simuler la voiture</button></div>
 <div>Clavier : fl&egrave;ches haut/bas = molette, gauche/droite, Entr&eacute;e, &Eacute;chap = retour, D&eacute;but = accueil. Clic et glisser = tactile.</div>
 <script>
 const s=document.getElementById('s'),send=c=>fetch('/c',{method:'POST',body:c});let n=0;
@@ -20,7 +20,7 @@ const K={ArrowUp:0,ArrowDown:1,Enter:4,Escape:3,Home:2,ArrowLeft:6,ArrowRight:7,
 onkeydown=e=>{if(e.key in K){e.preventDefault();send('knob '+K[e.key])}};
 const at=e=>{const r=s.getBoundingClientRect();return [Math.round((e.clientX-r.left)*%W%/r.width),Math.round((e.clientY-r.top)*%H%/r.height)]};let d;
 s.onpointerdown=e=>{d=at(e);s.setPointerCapture(e.pointerId)};s.onpointerup=e=>{const u=at(e);send(Math.hypot(u[0]-d[0],u[1]-d[1])<12?'tap '+d.join(' '):'swipe '+d.concat(u).join(' '))};
-let t,i=0;car.onclick=()=>{if(t){clearInterval(t);t=0;return}t=setInterval(()=>{i++;const v=(1+Math.sin(i/20))/2,r=Math.round((900+v*3500)*4),k=Math.round(v*110*10);
+rond.onclick=()=>{m.style.display=m.style.display?'':'none'};let t,i=0;car.onclick=()=>{if(t){clearInterval(t);t=0;return}t=setInterval(()=>{i++;const v=(1+Math.sin(i/20))/2,r=Math.round((900+v*3500)*4),k=Math.round(v*110*10);
 const h=x=>(x&255).toString(16).padStart(2,'0'),c=(id,b)=>send('can '+id+' '+b.map(h).join(''));
 c('0AA',[0,0,0,0,r,r>>8,0,0]);c('1A0',[k,k>>8,0,0,0,0,0,0]);if(i%10==1){c('1D0',[138,0,0,0,0,0,0,0]);c('2CA',[95,0,0,0,0,0,0,0]);c('3B4',[0xBE,0xF3,0,0,0,0,0,0]);c('330',[0x7A,0x5A,0,32,0,0,0xA0,0x19])}},200)};
 </script>'''.replace('%W%', str(W)).replace('%H%', str(H)).encode()

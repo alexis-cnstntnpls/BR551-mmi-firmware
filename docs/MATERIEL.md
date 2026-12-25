@@ -10,10 +10,10 @@
 | « XU » | Nom de la carte de référence Sunplus (`8368-xu`, `5_xu_demo`), pas de la puce | Lu |
 | Micrologiciel | client `BR551`, produit `X_0004_000b_`, SDK 13.0.1 | Lu |
 | Microcontrôleur | Séparé : il lit le CAN et les DIP, et parle à Linux en série à 115200 bauds. Un STM32F105 a été vu sur une box cousine | Lu / [forum](https://f30.bimmerpost.com/forums/showthread.php?t=1675929&page=23) |
+| Programme du microcontrôleur | `CMCU_G.bin` chez toi. Le firmware connaît une vingtaine de variantes (`BMCU`, `CMCU`, `NMCU`…) selon le véhicule | Lu |
 | Référence du circuit imprimé | **Pas trouvée.** Il faut une photo de la carte | |
 
-Le manuel d'une « 8368 XU » d'une autre marque cite ces connecteurs : CAN/alimentation, antenne, caméra, LVDS entrée, LVDS sortie,
-HD, **TP**, **UART**, DIP ([manuel](https://manuals.plus/ae/1005007053904590)). Regarde si la tienne a une prise **TP** (touch panel).
+**Pas de prise TP** (touch panel) sur cette box, contrairement à une « 8368 XU » d'une autre marque ([manuel](https://manuals.plus/ae/1005007053904590)).
 
 Console série de la puce principale (Lu) : `ttyS0`, 921600 bauds, root sans mot de passe. L'emplacement des pastilles est inconnu.
 Niveau 3,3 V probable, à mesurer avant de brancher quoi que ce soit.
@@ -27,7 +27,8 @@ D'après le [fil de référence](https://f30.bimmerpost.com/forums/showthread.ph
 3. Tenir **BACK** et rebrancher, jusqu'à voir la progression.
 
 Ce nom de fichier est bien présent dans le chargeur de ta box (Lu). Des utilisateurs disent avoir récupéré leur box ainsi, d'autres non.
-**Demande `ISPBOOOT.BIN` pour ta box au vendeur avant tout flash.** N'utilise pas celui d'un autre modèle.
+Garde `ISPBOOOT.BIN` sous la main avant tout flash, et vérifie que c'est bien celui de cette box. S'il s'appelle `ISPBOOT.BIN`, le nom cherché
+par le chargeur est `ISPBOOOT.BIN`, avec trois O.
 
 ## DIP
 
@@ -37,24 +38,21 @@ Alimentation coupée avant d'y toucher.
 
 ## Tactile
 
-Le firmware charge déjà un pilote Goodix GT9xx et lit la configuration dans la dalle. Broches de la puce (Lu, `touch-driver.ko` et `runtime.cfg`) :
+La box n'a pas de prise pour une dalle. Deux pistes, aucune essayée :
 
-| Dalle | Puce |
-|---|---|
-| SCL | GPIO 90 |
-| INT | GPIO 91 |
-| RST | GPIO 92 |
-| SDA | GPIO 93 |
-| VCC, GND | 3,3 V probable, à mesurer |
+1. **Par USB, sans ouvrir la box.** Le noyau sait lire un pointeur USB simple (`usbhid`, `hid-generic`, `evdev` : Lu), et l'écran CarPlay accepte
+   les appuis de type souris (Lu). Il faudrait une dalle GT911 et un petit microcontrôleur (type RP2040) qui se présente comme une souris à position
+   absolue, plus un ajout dans `miniui` pour transmettre les appuis. Une dalle USB multipoint du commerce ne marcherait pas : il manque `hid-multitouch`.
+2. **En I²C, par soudure.** Pilote Goodix GT9xx déjà chargé, adresse 0x5D : SCL GPIO 90, INT GPIO 91, RST GPIO 92, SDA GPIO 93 (Lu). Les pattes
+   correspondantes de la puce sont inconnues et très fines. Déconseillé sans schéma.
 
-Adresse I²C 0x5D. Si la box a une prise TP, ces quatre signaux y arrivent sans doute, dans un ordre à relever au multimètre.
-Sinon il faut souder sur la carte.
+Autre inconnue : la dalle devrait se glisser entre l'écran et le compteur. Ne rien acheter avant d'avoir mesuré la place.
 
-**Dalle** : capacitive 6,5 pouces, contrôleur **GT911**, nappe 6 broches, verre transparent sans cadre.
-[Modèle 155 × 88 mm, 26 € environ](https://fr.aliexpress.com/item/10000282031951.html). Mesure d'abord la zone visible de ton écran et la place
-derrière le cache. Prends une carte d'adaptation 6 broches et des fils courts. Une dalle USB multipoint ne marchera pas : il manque `hid-multitouch`.
+## Écran de la R56
 
-Ordre conseillé : photo de la carte, repérage de la prise TP, mesure, puis seulement achat.
+La dalle est rectangulaire, mais le compteur rond posé dessus cache les coins. Mesuré sur trois photos, le rayon visible vaut 1,66 à 1,75 fois la
+demi-hauteur de l'écran. En coordonnées 1024 × 600, cela donne une ellipse centrée de demi-axes 466 et 496 (valeur prudente), réglable dans
+Réglages > Forme du cadran. Tous les menus tiennent dedans. CarPlay a ses propres marges (« Scrap ») dans les réglages d'origine.
 
 ## Données de la voiture
 
@@ -67,5 +65,5 @@ Ordre conseillé : photo de la carte, repérage de la prise TP, mesure, puis seu
 
 Racelogic liste pour la R56 : régime, vitesse, températures, carburant, batterie, angle volant, pression d'admission, frein
 ([PDF](https://www.racelogic.co.uk/_downloads/vbox/Vehicles/Other/Docs/Mini-(R56)%202006-2016.pdf)), sur le bus à 500 kbit/s, absent de la prise OBD.
-La donnée existe donc dans la voiture. **Reste à savoir si le microcontrôleur la transmet** : c'est ce que dira `mcu.log`.
+La donnée existe donc dans la voiture. **Reste à savoir si le microcontrôleur la transmet** : `mcu.log` le dira, et l'analyse de `CMCU_G.bin` peut-être avant.
 L'interface n'affiche que ce qui arrive réellement.
