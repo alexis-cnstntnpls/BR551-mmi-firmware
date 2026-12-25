@@ -6,8 +6,10 @@
 
 | | | Source |
 |---|---|---|
-| Puce principale | Sunplus SPHE8368-U : Cortex-A7, 128 Mo de DDR2 intégrée, boîtier eLQFP-128, écran TTL/LVDS/MIPI | [Sunplus](https://w3.sunplus.com/products/sphe8368-U.asp) |
-| « XU » | Nom de la carte de référence Sunplus (`8368-xu`, `5_xu_demo`), pas de la puce | Lu |
+| Puce principale | Sunplus 8368, Cortex-A7, boîtier eLQFP-128. Deux puces possibles, à départager par le marquage : | |
+| → SPHE8368-U | 128 Mo de DDR2 intégrée, LVDS simple ou MIPI. Le firmware est compilé dans un dossier `8368-U` | [Sunplus](https://w3.sunplus.com/products/sphe8368-U.asp) / Lu |
+| → SPHE8368-XU (`-2U`, `-4U`) | 256 ou 512 Mo de DDR3 intégrée, LVDS double. La configuration des broches s'appelle `5_xu_demo` | [Sunplus](https://w3.sunplus.com/products/sphe8368-XU.asp) / Lu |
+| Ports USB | Deux déclarés : alimentation commandée par les GPIO 7 et 87. L'un sort par le faisceau, l'autre sert sans doute au Wi-Fi (puce 8811CU, USB) | Lu |
 | Micrologiciel | client `BR551`, produit `X_0004_000b_`, SDK 13.0.1 | Lu |
 | Microcontrôleur | Séparé : il lit le CAN et les DIP, et parle à Linux en série à 115200 bauds. Un STM32F105 a été vu sur une box cousine | Lu / [forum](https://f30.bimmerpost.com/forums/showthread.php?t=1675929&page=23) |
 | Programme du microcontrôleur | `CMCU_G.bin` : 70 868 octets, non chiffré, code ARM chargé en 0x08007000, deux bus CAN. Le firmware connaît une vingtaine de variantes (`BMCU`, `CMCU`, `NMCU`…) selon le véhicule | Lu |
@@ -42,6 +44,11 @@ Alimentation coupée avant d'y toucher.
 
 La box n'a pas de prise pour une dalle, et son seul port USB est pris et encastré. Aucune de ces pistes n'a été essayée.
 
+**Rien n'indique que le fabricant ait prévu le tactile sur cette box.** Aucun manuel trouvé n'en parle, et deux acheteurs de la version EVO, dont la voiture a
+un écran tactile, signalent qu'il ne marche pas ([avis de l'annonce](https://fr.aliexpress.com/item/1005001298158968.html)). Le pilote Goodix vient
+plutôt du kit de développement Sunplus. Schéma, brochage de la puce et photo de cette carte : introuvables en ligne. Le plus proche est la section
+« Internals (PCB) » du [fil Andream](https://f30.bimmerpost.com/forums/showthread.php?t=1675929), box de la même famille (à ouvrir soi-même, le forum refuse les robots).
+
 1. **Par Wi-Fi (la plus propre).** Une dalle capacitive et un petit module placés derrière le compteur, alimentés sur place. Le module rejoint le
    Wi-Fi de CarPlay et envoie les appuis à `miniui`, qui les rejoue : aucun câble jusqu'à la box. Ce réseau est en **5 GHz, canal 36 ou 149, WPA2**,
    avec adresses automatiques (Lu) : il faut donc un module 5 GHz comme l'ESP32-C5, pas un ESP32 courant.
@@ -49,7 +56,9 @@ La box n'a pas de prise pour une dalle, et son seul port USB est pris et encastr
 2. **Par le bus CAN.** Le firmware sait déjà recevoir des appuis du microcontrôleur (message série de type 5 : état, X et Y sur 12 bits), mais
    `CMCU_G.bin` n'en envoie jamais. Il faudrait passer par le relais de trames décrit plus bas, et émettre sur le bus de la voiture. Déconseillé.
 3. **En I²C, par soudure.** Pilote Goodix GT9xx déjà chargé, adresse 0x5D : SCL GPIO 90, INT GPIO 91, RST GPIO 92, SDA GPIO 93 (Lu). Pattes
-   inconnues et très fines, et un câble à tirer jusqu'à l'écran.
+   inconnues et très fines, et un câble à tirer jusqu'à l'écran. SCL et SDA se changent dans `runtime.cfg` (`i2c_gpio_scl`, `i2c_gpio_sda`), donc
+   d'autres GPIO plus accessibles conviendraient ; INT et RST sont fixés dans le pilote. Repères connus sur la carte : GPIO 86 = allumage de la dalle,
+   87 = alimentation USB, 52 = Wi-Fi, 53 = Bluetooth.
 
 Dalle d'origine : 6,5 pouces, 143,4 × 79,3 mm si c'est le format courant (à mesurer). La dalle tactile se glisserait entre l'écran et le compteur :
 ne rien acheter avant d'avoir mesuré la place.
