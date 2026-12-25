@@ -75,7 +75,10 @@ Constaté sur la voiture : avec la box affichée, la touche téléphone agit sur
 Lu dans `CMCU_G.bin` : le microcontrôleur relie deux bus CAN et recopie les trames de l'un à l'autre. L'option « Activer les touches du volant » (commande `0x33`)
 lui fait lire `0x1D6` et `0x1F7`, **et** cesser de les recopier quand la box est affichée. Le filtre existe donc, mais ne produit pas l'effet voulu.
 
-**Le faisceau a des fiches CAN démontables** ([manuel CIC de la même famille, page 5](https://www.automeedia.ee/media/automeedia-1/product/tooted/Carplay/BMW_carplay_AM/CIC%20carplay%20user%20manual.pdf)),
+**Attention : Alexis indique que son faisceau n'est pas celui de ce manuel.** Ce qui suit décrit donc une box voisine, pas la sienne. La photo du faisceau
+« CIC » de [son annonce](https://fr.aliexpress.com/item/1005001298158968.html) montre elle aussi plusieurs petites fiches étiquetées, noires et blanches, à torsades vertes. À identifier.
+
+Sur la box voisine, le faisceau a des fiches CAN démontables ([manuel CIC de la même famille, page 5](https://www.automeedia.ee/media/automeedia-1/product/tooted/Carplay/BMW_carplay_AM/CIC%20carplay%20user%20manual.pdf)),
 torsades verte et blanche :
 
 | Fiche | Rôle déduit du schéma |
@@ -96,9 +99,11 @@ Autre inconnue : la lecture des boutons ◁ ▷ émet toujours sur le même port
 
 La box n'a pas de prise pour une dalle, et son seul port USB est pris et encastré. Rien n'a été essayé.
 
-**Rien n'indique que le fabricant ait prévu le tactile ici.** Le pilote Goodix vient du kit Sunplus : l'autoradio cité plus haut charge le même fichier.
-Des acheteurs de la version EVO, dont l'écran d'origine est tactile, signalent qu'il ne marche pas ([avis](https://fr.aliexpress.com/item/1005001298158968.html)).
-L'[Ampire LDS-CIC-MINI](https://pdf.ampire.de/ampire/LDS-CIC-MINI_englisch.pdf), autre fabricant, a bien une prise « TOUCH », sans brochage publié.
+**Le fabricant a prévu le tactile, au moins sur une version plus récente.** Les images de [l'annonce](https://fr.aliexpress.com/item/1005001298158968.html)
+(« CIC System Information ») montrent à l'arrière deux connecteurs à 6 contacts environ, **« TP »** et **« UART »**, à côté des DIP. La box d'Alexis n'a pas de
+prise TP. Si sa carte est la même, un emplacement vide peut exister à cet endroit : à regarder en priorité au démontage. Brochage non publié.
+Le pilote Goodix du firmware correspond probablement à cette prise. Des acheteurs de la version EVO signalent toutefois que le tactile ne marche pas chez eux.
+L'[Ampire LDS-CIC-MINI](https://pdf.ampire.de/ampire/LDS-CIC-MINI_englisch.pdf), autre fabricant, a aussi une prise « TOUCH ».
 
 La box a deux bus I²C (Lu) :
 
