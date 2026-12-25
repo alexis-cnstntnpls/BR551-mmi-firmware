@@ -15,7 +15,7 @@ static qreal rightAt(qreal y) { return qMin(qreal(W), W / 2 + chord(y)); }
 static qreal roundness() { return qBound(qreal(0.8), cfg.dialW / qreal(cfg.dialH), qreal(1.1)); }       // un cercle a l'ecran, vu les pixels non carres
 
 static const QRectF LIST(190, 94, 696, 456);
-static QRectF cameraBox() { return cfg.full ? QRectF(0, 0, W, H) : QRectF(40, 36, 716, 528); }         // image de recul
+static QRectF cameraBox() { return cfg.full ? QRectF(0, 0, W, H) : QRectF(36, 26, 758, 548); }         // image de recul
 
 // Ecrans d'origine : ils supposent un rectangle entier. Chaque controle qui deborde est ramene, sans changer sa taille.
 // Les lignes de liste suivent d'elles-memes la largeur de SetupListView.

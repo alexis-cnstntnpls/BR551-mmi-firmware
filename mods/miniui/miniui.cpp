@@ -644,7 +644,7 @@ static void paintReverse(QWidget *w) {
         }
     }
     if (cfg.radar) {                                                            // voiture vue de dessus, a droite de l'image
-        p.setClipping(false); p.setTransform(screen); p.translate(cfg.full ? 860 : 864, 300); p.scale(0.86 * roundness(), 0.86); const QPointF c(0, 0);
+        p.setClipping(false); p.setTransform(screen); p.translate(cfg.full ? 870 : 878, 300); p.scale(0.7 * roundness(), 0.7); const QPointF c(0, 0);
         static const QColor zone[4] = { QColor(132, 204, 70), QColor(250, 204, 48), QColor(247, 140, 40), QColor(226, 44, 48) };
         for (int side = cfg.front ? 0 : 1; side < 2 && present; side++)      // sans radars avant : arriere seul
         for (int i = 0; i < 4; i++) {
