@@ -88,7 +88,7 @@ struct Config {
 
 // Marges de TOUTE l'interface : c'est le controleur d'affichage qui met la couche graphique a l'echelle.
 // Renvoie faux si le materiel refuse; miniui applique alors les marges a ses seules pages.
-static bool applyMargins() {
+static bool applyMargins(const QSize &screen) {
     typedef int (*Scale)(uint, uint, uint, uint, uint);
     static Scale f = 0;
     static bool scaled = false;
@@ -96,7 +96,7 @@ static bool applyMargins() {
     if (!f) if (void *lib = dlopen("libmid_disp.so", RTLD_NOW)) f = sym<Scale>("MID_DISP_Set_OSD_Window_Scaling", lib);
     bool wanted = cfg.left || cfg.right || cfg.top || cfg.bottom;
     if (!wanted && !scaled) return true;               // reglage d'usine : ne rien envoyer au materiel
-    if (!f || f(0, cfg.left, cfg.top, W - cfg.left - cfg.right, H - cfg.top - cfg.bottom) != 0) return false;
+    if (!f || f(0, cfg.left, cfg.top, screen.width() - cfg.left - cfg.right, screen.height() - cfg.top - cfg.bottom) != 0) return false;
     scaled = wanted;
     return true;
 }
@@ -140,16 +140,18 @@ static const StockSwitch SWITCHES[] = {
 class Shell : public QWidget {
 public:
     enum Page { Home, Vehicle, CanLog, Settings, Tiles, Reverse, Margins, Hidden, About };
-    Shell(QWidget *home) : QWidget(home), view(home), page(Home), focus(0), scroll(0), moving(false), marginsOk(true), confirm(0), pressed(-1), slide(1) {
+    Shell(QWidget *home) : QWidget(home), view(home), page(Home), focus(0), scroll(0), moving(false), marginsOk(true), stockNext(false), confirm(0), pressed(-1), slide(1) {
         setObjectName("miniui"); setAttribute(Qt::WA_OpaquePaintEvent);
         setGeometry(home->rect());
-        marginsOk = applyMargins();
+        marginsOk = applyMargins(size());
         tick.setInterval(250); connect(&tick, &QTimer::timeout, [this] { onTick(); }); tick.start();
         anim.setInterval(33); connect(&anim, &QTimer::timeout, [this] { slide += 0.2; if (slide >= 1) { slide = 1; anim.stop(); } update(); });
         show(); raise();
     }
     // La molette ne nous revient que si rien (dialogue, camera, menu) n'est affiche par-dessus.
     bool active() const { return isVisible() && QApplication::widgetAt(mapToGlobal(rect().center())) == this; }
+
+    bool isStockNext() const { return stockNext; }
 
     bool key(int k, int state) {                        // codes de KnobManager::onKeyEvent; action au relachement
         if (k == 3 && page == Home) return false;
@@ -169,7 +171,7 @@ public:
     }
 
 protected:
-    QWidget *view; Page page; int focus, scroll; bool moving, marginsOk; int confirm; int pressed; QPoint pressAt; qreal slide;
+    QWidget *view; Page page; int focus, scroll; bool moving, marginsOk, stockNext; int confirm; int pressed; QPoint pressAt; qreal slide;
     QTimer tick, anim; int old[4]; QString lastMinute; uint lastTotal;
 
     struct Row { QString label, value; };
@@ -184,7 +186,7 @@ protected:
             ROW("Horloge 24 h", cfg.clock24 ? yes : no);
             ROW("Animations", cfg.animate ? yes : no);
             ROW("Tuiles de l'accueil", QString::fromUtf8("%1 affichées").arg(cfg.visible().size()));
-            ROW("Marges de l'écran", QString("%1 / %2 / %3 / %4").arg(cfg.left).arg(cfg.top).arg(cfg.right).arg(cfg.bottom));
+            ROW("Scrap : marges de tout l'écran", QString("%1 / %2 / %3 / %4").arg(cfg.left).arg(cfg.top).arg(cfg.right).arg(cfg.bottom));
             ROW("Caméra de recul", QString());
             ROW("Fonctions cachées", QString());
             ROW("Réglages d'origine de la box", QString());
@@ -259,9 +261,10 @@ protected:
             if (cfg.shown.contains(id)) { if (id != "settings") cfg.shown.removeAll(id); } else cfg.shown << id;
             cfg.save(); update(); return;
         }
-        if (page == Margins && focus == 4) { cfg.left = cfg.top = cfg.right = cfg.bottom = 0; confirm = 0; marginsOk = applyMargins(); cfg.save(); update(); return; }
+        if (page == Margins && focus == 4) { cfg.left = cfg.top = cfg.right = cfg.bottom = 0; confirm = 0; marginsOk = applyMargins(size()); cfg.save(); update(); return; }
         if (page == Margins && focus == 5) { confirm = 0; cfg.save(); back(); return; }
         if (page == Vehicle || page == CanLog) { move(1); return; }
+        if (page == About) { stockNext = !stockNext; if (FILE *f = fopen(FAIL, "w")) { fputs(stockNext ? "3\n" : "0\n", f); fclose(f); } update(); return; }   // lu par launcher.sh
         adjust(1);
     }
     void adjust(int d) {
@@ -283,7 +286,7 @@ protected:
             if (focus > 3) return;
             int *m[4] = { &cfg.left, &cfg.top, &cfg.right, &cfg.bottom };
             *m[focus] += 4 * d; if (*m[focus] > 148) *m[focus] = 0; if (*m[focus] < 0) *m[focus] = 0;
-            marginsOk = applyMargins(); confirm = 60; update(); return; }      // enregistre seulement apres confirmation
+            marginsOk = applyMargins(size()); confirm = 60; update(); return; }      // enregistre seulement apres confirmation
         case Hidden: {
             int i = switches().value(focus, -1); if (i < 0) return;
             Stock::set(SWITCHES[i].name, !Stock::get(SWITCHES[i].name).toBool()); update(); return; }
@@ -291,7 +294,7 @@ protected:
         }
         cfg.save(); update();
     }
-    void revert() { cfg.left = old[0]; cfg.top = old[1]; cfg.right = old[2]; cfg.bottom = old[3]; confirm = 0; marginsOk = applyMargins(); update(); }
+    void revert() { cfg.left = old[0]; cfg.top = old[1]; cfg.right = old[2]; cfg.bottom = old[3]; confirm = 0; marginsOk = applyMargins(size()); update(); }
     void launch(const char *activity) { QMetaObject::invokeMethod(view, "srcItemSelected", Qt::QueuedConnection, Q_ARG(QString, QString(activity))); }
 
     void onTick() {
@@ -325,8 +328,10 @@ protected:
 
     // ---- dessin. Si le materiel ne sait pas appliquer les marges, elles le sont ici.
     QTransform fit() const {
-        QTransform t;
-        if (!marginsOk) { t.translate(cfg.left, cfg.top); t.scale((W - cfg.left - cfg.right) / qreal(W), (H - cfg.top - cfg.bottom) / qreal(H)); }
+        QRectF r = rect();                                  // pages dessinees en 1024x600, centrees si l'ecran a un autre format
+        if (!marginsOk) r.adjust(cfg.left, cfg.top, -cfg.right, -cfg.bottom);
+        qreal k = qMin(r.width() / W, r.height() / H);
+        QTransform t; t.translate(r.center().x() - W * k / 2, r.center().y() - H * k / 2); t.scale(k, k);
         return t;
     }
     static QFont font(int px) { QFont f("Droid Sans"); f.setPixelSize(px); return f; }
@@ -340,11 +345,11 @@ protected:
 
     void paintEvent(QPaintEvent *) {
         QPainter p(this);
-        QLinearGradient g(0, 0, 0, H);
+        QLinearGradient g(0, 0, 0, height());
         g.setColorAt(0, QColor(BACKDROPS[cfg.backdrop].top)); g.setColorAt(1, QColor(BACKDROPS[cfg.backdrop].bottom));
         p.fillRect(rect(), marginsOk ? QBrush(g) : QBrush(Qt::black));
+        if (!marginsOk) p.fillRect(rect().adjusted(cfg.left, cfg.top, -cfg.right, -cfg.bottom), g);
         p.setTransform(fit());
-        if (!marginsOk) p.fillRect(QRect(0, 0, W, H), g);
         p.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
         qreal e = 1 - (1 - slide) * (1 - slide);
         p.translate((1 - e) * 60, 0);
@@ -380,7 +385,7 @@ protected:
         case Settings: title(p, "Réglages"); break;
         case Tiles: title(p, "Tuiles de l'accueil", QString::fromUtf8("appui : afficher · gauche/droite : déplacer")); break;
         case Reverse: title(p, "Caméra de recul"); break;
-        case Margins: title(p, "Marges de l'écran", marginsOk ? QString() : QString::fromUtf8("limitées à cette interface")); break;
+        case Margins: title(p, "Scrap de tout l'écran", marginsOk ? QString() : QString::fromUtf8("limitées à cette interface")); break;
         default: title(p, "Fonctions cachées", QString::fromUtf8("effet après redémarrage de la box")); break;
         }
         QList<Row> r = rows();
@@ -438,8 +443,9 @@ protected:
     void paintAbout(QPainter &p) {
         title(p, "À propos");
         static const char *t[] = { "miniui, interface alternative pour BR551", "Base : firmware d'origine, applications inchangées",
-                                   "Désactiver : créer /media/flash/nvm/miniui.off", "Deux démarrages ratés de suite : retour auto à l'origine" };
+                                   "En cas de plantage, l'interface d'origine reprend la main", "Appui : interface d'origine au prochain démarrage" };
         for (int i = 0; i < COUNT(t); i++) text(p, QRectF(60, 130 + i * 56, W - 120, 40), Qt::AlignLeft | Qt::AlignVCenter, QString::fromUtf8(t[i]), 26, QColor(255, 255, 255, i ? 170 : 255));
+        if (stockNext) text(p, QRectF(60, 400, W - 120, 50), Qt::AlignLeft | Qt::AlignVCenter, QString::fromUtf8("✓ Prochain démarrage : interface d'origine"), 28, cfg.color());
     }
 
     // ---- tactile (dalle GT9xx ou evenements souris du MCU)
@@ -456,6 +462,7 @@ protected:
         if (page != Home && d.x() > 160) { back(); return; }                 // balayage vers la droite : retour
         if (page != Home && qAbs(d.y()) > 60) { int m = qMax(0, count() - 6); scroll = qBound(0, scroll - d.y() / 60, m); focus = qBound(scroll, focus, scroll + 5); update(); return; }
         if (page == Vehicle || page == CanLog) { move(1); return; }
+        if (page == About) { activate(); return; }
         if (pressed >= 0 && hit(e->pos()) == pressed) activate();
         pressed = -1;
     }
@@ -574,7 +581,7 @@ static void start() {
     cfg.load();
     qApp->installEventFilter(new Watcher);
     QTimer *ok = new QTimer(qApp); ok->setSingleShot(true);
-    QObject::connect(ok, &QTimer::timeout, [] { unlink(FAIL); }); ok->start(45000);   // demarrage reussi
+    QObject::connect(ok, &QTimer::timeout, [] { if (!shell || !shell->isStockNext()) unlink(FAIL); }); ok->start(20000);   // demarrage reussi
 }
 Q_COREAPP_STARTUP_FUNCTION(start)
 __attribute__((constructor)) static void once() { unsetenv("LD_PRELOAD"); }    // pas dans les processus enfants

@@ -4,6 +4,9 @@ This directory is a clean extraction of the original BR551 firmware used by
 this MMI box. It contains no custom patches. Keep it as a read-only reference
 and perform experiments in a separate working copy.
 
+> Custom build (new UI, CarPlay audio fix, PC emulator): see [mods/README.md](mods/README.md).
+> The dump itself stays untouched.
+
 ## Known clean source
 
 - Source package: `GEMINI_PACK.BIN`

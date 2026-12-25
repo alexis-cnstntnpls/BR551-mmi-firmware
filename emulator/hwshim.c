@@ -28,11 +28,14 @@ enum { K_NONE, K_FB, K_BINDER, K_NULL };
 static unsigned char kind[MAXFD];
 static int W = 1024, H = 600, dbg;
 
+/* atoi() would bind to a glibc 2.38 symbol. */
+static int num(const char *s) { int n = 0; while (*s >= '0' && *s <= '9') n = n * 10 + *s++ - '0'; return n; }
+
 static void __attribute__((constructor)) init(void)
 {
     const char *e;
-    if ((e = getenv("HWSHIM_W"))) W = atoi(e);
-    if ((e = getenv("HWSHIM_H"))) H = atoi(e);
+    if ((e = getenv("HWSHIM_W"))) W = num(e);
+    if ((e = getenv("HWSHIM_H"))) H = num(e);
     dbg = getenv("HWSHIM_DEBUG") != NULL;
 }
 #define LOG(...) do { if (dbg) fprintf(stderr, "[hwshim] " __VA_ARGS__); } while (0)
@@ -312,6 +315,13 @@ static void on_crash(int s, siginfo_t *si, void *u)
     for (int i = 0; i < 400; i++) if (sp[i] & 1) hex(sp[i]);
     _exit(139);
 }
+/* Knob, touch and test commands: a separate library, because it needs Qt. */
+static void __attribute__((constructor)) input_init(void)
+{
+    extern char *program_invocation_short_name;
+    if (!strcmp(program_invocation_short_name, "Launcher")) dlopen("/tmp/qtinput.so", RTLD_NOW | RTLD_GLOBAL);
+}
+
 static void __attribute__((constructor)) trap_init(void)
 {
     struct sigaction a; memset(&a, 0, sizeof a);
