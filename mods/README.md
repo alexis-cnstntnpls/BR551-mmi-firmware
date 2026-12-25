@@ -48,7 +48,13 @@ avec ou sans nos modifications; l'interface d'origine prend alors le relais, rel
 - **Données de la voiture** : page Ma MINI, demandées au microcontrôleur (`canpoll.h`, détails dans [docs/MATERIEL.md](../docs/MATERIEL.md)).
 - **Langues** : nos textes suivent la langue de la box, dans les 13 qu'elle propose (`i18n.h`). Le français d'origine est corrigé et complété
   (`francais.h`). Les autres langues n'ont pas été relues par des natifs.
-- **Ta photo** : `voiture.png` (détourée) ou `voiture.jpg` sur une clé USB, puis Réglages > Photo de la voiture. Ou `--photo` à la construction.
+- **Ta photo** : la MINI verte est intégrée. Pour en changer, `voiture.png` (détourée) ou `voiture.jpg` sur une clé USB, puis Réglages > Photo de la voiture. Ou `--photo` à la construction.
+- **CarPlay** : l'icône de retour au menu s'appelle MINI et porte le logo (`carplay/`). L'iPhone n'accepte qu'une image : elle est faite pour le clair et le sombre.
+- **Options cachées** : réglages présents dans le firmware mais absents de ses menus.
+  - *Adaptation à l'écran MINI* : raccourci d'origine, met 40 de marge à gauche et à droite de CarPlay.
+  - *Touches de volume : son de la box* : les touches de volume reçues par la box règlent son propre volume.
+  - *Rétroéclairage automatique* : suit la luminosité envoyée par la voiture, seulement sur un type de matériel (0x11).
+  - *Alerte d'erreur CAN* : message quand le bus CAN ne répond pas. Active d'origine.
 - **carplay-audio** : l'iPhone demande jusqu'à 2 s de tampon et la box obéit; le correctif plafonne cette demande.
 - Les annonces vocales chinoises sont remplacées par les anglaises, ce qui libère 2 Mo.
 

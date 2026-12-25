@@ -49,6 +49,16 @@ def add_ui(tree, photo=None):
     shutil.copyfile(photo or ui / 'voiture.png', tree / 'etc/miniui/voiture.png')
     for f in ('Mukta-500.ttf', 'Mukta-600.ttf'):                    # police libre (SIL OFL)
         shutil.copyfile(ui / f, tree / 'etc/miniui' / f)
+    # Icone de retour dans CarPlay. Le nom est fixe par libapis, donc remplace dans miniui.
+    cfg = tree / 'etc/carplay/carplay_config.xml'
+    xml = cfg.read_text(encoding='utf-8')
+    for tag, size in (('oemIconDefault', 256), ('oemIcon120', 120), ('oemIcon180', 180), ('oemIcon256', 256)):
+        xml, n = re.subn(rf'(<{tag} value=")\w+("[\s\S]*?<path value=")[^"]*', rf'\g<1>true\g<2>/application/etc/miniui/icone{size}.png', xml, count=1)
+        if n != 1:
+            sys.exit(f'carplay_config.xml : {tag} introuvable')
+    cfg.write_text(xml, encoding='utf-8')
+    for size in (120, 180, 256):
+        shutil.copyfile(ui / f'carplay/icone{size}.png', tree / f'etc/miniui/icone{size}.png')
     (tree / 'bin/stock').mkdir()
     (tree / 'bin/Launcher').rename(tree / 'bin/stock/Launcher')
     for src, dst, mode in (('launcher.sh', 'bin/Launcher', 0o755), ('libminiui.so', 'lib/libminiui.so', 0o755)):

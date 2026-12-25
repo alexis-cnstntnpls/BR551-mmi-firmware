@@ -134,7 +134,7 @@ struct Stock {
         QVariant d = def(k);
         return d.type() == QVariant::Bool ? QVariant(read(k, d, QString()).toBool()) : QVariant();   // interrupteurs seulement
     }
-    static void set(const char *n, bool v) {
+    static void set(const char *n, const QVariant &v) {
         typedef void (*Save)(const QString &, const QVariant &, const QString &);
         static Save save = sym<Save>("_ZN15DataSaveControl15saveSettingDataERK7QStringRK8QVariantS2_");
         if (save) save(key(n), v, QString());
@@ -143,7 +143,7 @@ struct Stock {
 struct StockSwitch { const char *name, *label; };
 static const StockSwitch SWITCHES[] = {
     { "MINIAdaptation", "Adaptation à l'écran MINI" }, { "MiniTouchPad", "Pavé tactile MINI" },
-    { "CPVolFromKnob", "CarPlay : volume à la molette" }, { "MaxFps30", "CarPlay : limiter à 30 images/s" },
+    { "CPVolFromKnob", "Touches de volume : son de la box" }, { "MaxFps30", "CarPlay : limiter à 30 images/s" },
     { "AutoBacklight", "Rétroéclairage automatique" }, { "CanDialog", "Alerte d'erreur CAN" },
 };
 
@@ -211,7 +211,7 @@ protected:
         case Settings:
             ROW("Couleur d'accent", T(ACCENTS[cfg.accent].name));
             ROW("Fond", T(BACKDROPS[cfg.backdrop].name));
-            ROW("Photo de la voiture", QFile::exists(PHOTO) ? T("la tienne") : T("générique, importer d'une clé USB"));
+            ROW("Photo de la voiture", QFile::exists(PHOTO) ? T("la tienne") : T("intégrée, remplaçable par clé USB"));
             ROW("Horloge 24 h", cfg.clock24 ? yes : no);
             ROW("Animations", cfg.animate ? yes : no);
             ROW("Tuiles de l'accueil", T("%1 affichées").arg(cfg.visible().size()));
@@ -332,7 +332,10 @@ protected:
             marginsOk = applyMargins(size()); confirm = 60; update(); return; }      // enregistre seulement apres confirmation
         case Hidden: {
             int i = switches().value(focus, -1); if (i < 0) return;
-            Stock::set(SWITCHES[i].name, !Stock::get(SWITCHES[i].name).toBool()); update(); return; }
+            const bool on = !Stock::get(SWITCHES[i].name).toBool(); Stock::set(SWITCHES[i].name, on);
+            // Comme le menu d'origine : cet interrupteur n'est qu'un raccourci vers les quatre marges de CarPlay.
+            if (!strcmp(SWITCHES[i].name, "MINIAdaptation")) { Stock::set("CPLeftScrap", on ? 40 : 0); Stock::set("CPRightScrap", on ? 40 : 0); Stock::set("CPTopScrap", 0); Stock::set("CPBottomScrap", 0); }
+            update(); return; }
         default: move(d); return;
         }
         homeBack = QImage(); cfg.save(); update();
@@ -431,11 +434,19 @@ protected:
         return in.read();
     }
     // Photo detouree (PNG transparent) : posee telle quelle. Photo ordinaire : recadree en rond.
+    // Contours lisses : versions deja reduites avec moyenne de tous les pixels, le dernier ajustement restant faible.
+    const QImage &shrunk(qreal px) {
+        static QList<QImage> level; static qint64 of = 0;
+        if (of != photo.cacheKey()) { of = photo.cacheKey(); level.clear(); level << photo.convertToFormat(QImage::Format_ARGB32_Premultiplied); }
+        while (level.last().width() * 0.84 >= px && level.last().width() > 60) level << level[0].scaledToWidth(qRound(level.last().width() * 0.84), Qt::SmoothTransformation);
+        int i = level.size() - 1; while (i > 0 && level[i].width() < px * 0.98) i--;
+        return level[i];
+    }
     void drawCar(QPainter &p, const QPointF &c, qreal w, bool center, qreal zoom = 1) {
         if (photo.isNull()) photo = loadPhoto(QFile::exists(PHOTO) ? PHOTO : PHOTO_STOCK, QSize(620, 620), Qt::KeepAspectRatio);
         if (photo.isNull()) return;
         p.setRenderHint(QPainter::SmoothPixmapTransform);
-        if (photo.hasAlphaChannel()) { qreal h = w * photo.height() / photo.width(); p.drawImage(QRectF(c.x() - w / 2, c.y() - h / 2, w, h), photo); return; }
+        if (photo.hasAlphaChannel()) { qreal h = w * photo.height() / photo.width(); p.drawImage(QRectF(c.x() - w / 2, c.y() - h / 2, w, h), shrunk(w * p.worldTransform().m11())); return; }
         qreal d = (center ? 180 : 140) * zoom, k = qMin(photo.width(), photo.height());
         QPainterPath o; o.addEllipse(c, d / 2, d / 2); p.save(); p.setClipPath(o);
         p.drawImage(QRectF(c.x() - d / 2, c.y() - d / 2, d, d), photo, QRectF((photo.width() - k) / 2, (photo.height() - k) / 2, k, k)); p.restore();
@@ -554,7 +565,7 @@ protected:
         double v; bool rpm = car.value(CarData::Rpm, v), speed = car.value(CarData::Speed, v); int rows = 0;
         for (int i = 0; i < COUNT(c); i++) rows += car.value(c[i].k, v);
         if (!rpm && !speed && !rows) {
-            drawCar(p, QPointF(W / 2, 270), 440, true, 1.4);
+            p.save(); p.translate(W / 2, 270); p.scale(roundness(), 1); drawCar(p, QPointF(0, 0), 460, true, 1.4); p.restore();
             text(p, QRectF(60, 440, W - 120, 40), Qt::AlignCenter, T("La voiture n'envoie aucune donnée exploitable à la box."), 25, Qt::white);
             return;
         }
@@ -696,6 +707,15 @@ static bool canFrame(int type, int id, int bus, int d1, int d2) {
 typedef void (*Msg)(void *, int, int, int, int, int);
 HOOK(void, hook_msg, (void *self, int t, int a, int b, int c, int d), M_MSG) { NEXT(Msg, M_MSG); if (!canFrame(t, a, b, c, d) && next) next(self, t, a, b, c, d); }
 HOOK(void, hook_msg8, (void *self, int t, int a, int b, int c, int d), M_MSG8) { NEXT(Msg, M_MSG8); if (!canFrame(t, a, b, c, d) && next) next(self, t, a, b, c, d); }
+
+// CarPlay : nom de l'icone qui ramene au menu ("Car" ou "Home" selon la version). L'image est dans carplay_config.xml.
+#define M_XML "_ZN12GPCustConfig13modifyXmlFileE7QStringS0_11QStringList"
+typedef int (*Xml)(QString, QString, QStringList);
+HOOK(int, hook_xml, (QString from, QString to, QStringList l), M_XML) {
+    NEXT(Xml, M_XML); static const QString key = "property.oemIcon.oemIconLabel.value:";
+    for (int i = 0; i < l.size(); i++) if (l[i].startsWith(key)) l[i] = key + "MINI";
+    return next ? next(from, to, l) : 0;
+}
 
 // Langue choisie dans la box : SysLanguage charge ":/lang/lang_xx" puis installe son traducteur, le notre repasse devant.
 #define M_LOAD "_ZN11QTranslator4loadERK7QStringS2_S2_S2_"

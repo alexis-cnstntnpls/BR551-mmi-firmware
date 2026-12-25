@@ -40,16 +40,19 @@ Alimentation coupée avant d'y toucher.
 
 ## Tactile
 
-La box n'a pas de prise pour une dalle. Deux pistes, aucune essayée :
+La box n'a pas de prise pour une dalle, et son seul port USB est pris et encastré. Aucune de ces pistes n'a été essayée.
 
-1. **Par USB, sans ouvrir la box.** Le noyau sait lire un pointeur USB simple (`usbhid`, `hid-generic`, `evdev` : Lu), et l'écran CarPlay accepte
-   les appuis de type souris (Lu). Il faudrait une dalle GT911 et un petit microcontrôleur (type RP2040) qui se présente comme une souris à position
-   absolue, plus un ajout dans `miniui` pour transmettre les appuis. Une dalle USB multipoint du commerce ne marcherait pas : il manque `hid-multitouch`.
-   Le seul port USB est déjà pris : il faudrait donc aussi un petit hub, à essayer d'abord avec une simple souris USB.
-2. **En I²C, par soudure.** Pilote Goodix GT9xx déjà chargé, adresse 0x5D : SCL GPIO 90, INT GPIO 91, RST GPIO 92, SDA GPIO 93 (Lu). Les pattes
-   correspondantes de la puce sont inconnues et très fines. Déconseillé sans schéma.
+1. **Par Wi-Fi (la plus propre).** Une dalle capacitive et un petit module placés derrière le compteur, alimentés sur place. Le module rejoint le
+   Wi-Fi de CarPlay et envoie les appuis à `miniui`, qui les rejoue : aucun câble jusqu'à la box. Ce réseau est en **5 GHz, canal 36 ou 149, WPA2**,
+   avec adresses automatiques (Lu) : il faut donc un module 5 GHz comme l'ESP32-C5, pas un ESP32 courant.
+   À vérifier : que ce Wi-Fi reste allumé hors CarPlay sans fil, et le délai ressenti.
+2. **Par le bus CAN.** Le firmware sait déjà recevoir des appuis du microcontrôleur (message série de type 5 : état, X et Y sur 12 bits), mais
+   `CMCU_G.bin` n'en envoie jamais. Il faudrait passer par le relais de trames décrit plus bas, et émettre sur le bus de la voiture. Déconseillé.
+3. **En I²C, par soudure.** Pilote Goodix GT9xx déjà chargé, adresse 0x5D : SCL GPIO 90, INT GPIO 91, RST GPIO 92, SDA GPIO 93 (Lu). Pattes
+   inconnues et très fines, et un câble à tirer jusqu'à l'écran.
 
-Autre inconnue : la dalle devrait se glisser entre l'écran et le compteur. Ne rien acheter avant d'avoir mesuré la place.
+Dalle d'origine : 6,5 pouces, 143,4 × 79,3 mm si c'est le format courant (à mesurer). La dalle tactile se glisserait entre l'écran et le compteur :
+ne rien acheter avant d'avoir mesuré la place.
 
 ## Écran de la R56
 

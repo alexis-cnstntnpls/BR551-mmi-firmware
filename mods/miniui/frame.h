@@ -12,7 +12,7 @@ static qreal chord(qreal y, qreal inset = 0) {                                //
 }
 static qreal leftAt(qreal y, qreal inset = 0) { return qMax(qreal(0), W / 2 - chord(y, inset)); }
 static qreal rightAt(qreal y) { return qMin(qreal(W), W / 2 + chord(y)); }
-static qreal roundness() { return qBound(qreal(0.8), cfg.dialW / qreal(cfg.dialH), qreal(1.1)); }       // un cercle a l'ecran, vu les pixels non carres
+static qreal roundness() { return 0.944; }                                       // un cercle reste un cercle : dalle de 143,4 x 79,3 mm, donc pixels plus larges que hauts
 
 static const QRectF LIST(190, 94, 696, 456);
 static QRectF cameraBox() { return cfg.full ? QRectF(0, 0, W, H) : QRectF(36, 26, 758, 548); }         // image de recul
