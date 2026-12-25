@@ -68,6 +68,16 @@ la même plateforme ([eannon-x3-fw-reverse](https://github.com/galonga/eannon-x3
 **Même mécanisme, même danger** : n'importe quelle clé contenant ce fichier commande la box. Sur l'appareil voisin, lire `/proc/tty/driver` ou l'état de `mcusrv`
 a provoqué un redémarrage. Le script évite ces lectures.
 
+## Touches du volant : l'autoradio réagit aussi
+
+Constaté sur la voiture : avec la box affichée, la touche téléphone agit sur CarPlay **et** sur l'autoradio.
+
+Lu dans `CMCU_G.bin` : le microcontrôleur relie deux bus CAN et recopie les trames de l'un à l'autre. L'option « Activer les touches du volant » (commande `0x33`)
+lui fait lire `0x1D6` et `0x1F7`, **et** cesser de les recopier quand la box est affichée. Le filtre existe donc, mais ne produit pas l'effet voulu.
+
+Explication probable, à vérifier : le faisceau ne place la box qu'entre la **molette** et la voiture (câble iDrive séparé). Les touches du volant arrivent par le
+bus principal, où l'autoradio est branché en direct : la box ne peut rien y bloquer, et aucun changement de firmware n'y suffirait.
+
 ## Tactile
 
 La box n'a pas de prise pour une dalle, et son seul port USB est pris et encastré. Rien n'a été essayé.
@@ -138,4 +148,5 @@ pour lire deux autres données (0xD05E, 0xD0DD). Dans CarPlay, `KnobManager::onK
 
 **À vérifier sur la voiture** : que ce CHAMP2 réponde hors session de diagnostic, qu'un appui bref ne soit pas manqué, et que les questions s'arrêtent avec
 l'affichage de la box, pour ne pas garder l'autoradio éveillé. Contrairement à la page Ma MINI, cette fonction **émet** sur le bus CAN, en lecture seulement.
+Confirmé par Alexis sur la voiture : suivant, précédent, téléphone et commande vocale **au volant** agissent bien sur la box.
 Plan B : relier la sortie série de la façade à un petit module. Protocole connu pour le CIC seulement ([source](https://github.com/superwofy/E9X-M-CAN-Integration-Module)).
