@@ -49,6 +49,9 @@ un écran tactile, signalent qu'il ne marche pas ([avis de l'annonce](https://fr
 plutôt du kit de développement Sunplus. Schéma, brochage de la puce et photo de cette carte : introuvables en ligne. Le plus proche est la section
 « Internals (PCB) » du [fil Andream](https://f30.bimmerpost.com/forums/showthread.php?t=1675929), box de la même famille (à ouvrir soi-même, le forum refuse les robots).
 
+À titre de comparaison, l'interface Ampire LDS-CIC-MINI, faite pour les MINI CIC, porte une prise « TOUCH »
+([schéma](https://pdf.ampire.de/ampire/LDS-CIC-MINI_englisch.pdf)). Son brochage n'y est pas donné et rien ne prouve que sa carte ressemble à celle-ci.
+
 1. **Par Wi-Fi (la plus propre).** Une dalle capacitive et un petit module placés derrière le compteur, alimentés sur place. Le module rejoint le
    Wi-Fi de CarPlay et envoie les appuis à `miniui`, qui les rejoue : aucun câble jusqu'à la box. Ce réseau est en **5 GHz, canal 36 ou 149, WPA2**,
    avec adresses automatiques (Lu) : il faut donc un module 5 GHz comme l'ESP32-C5, pas un ESP32 courant.
