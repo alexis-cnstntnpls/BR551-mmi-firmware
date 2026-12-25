@@ -1,7 +1,8 @@
 #!/bin/sh
 # Lance l'interface du firmware sur un PC (Linux ou WSL2), ecran dans le navigateur.
 #
-#   sudo emulator/run.sh                          firmware d'origine (parts/ du depot)
+#   sudo emulator/run.sh                          nouvelle interface, a partir de parts/ du depot
+#   sudo emulator/run.sh --origine                interface d'origine
 #   sudo emulator/run.sh GEMINI_PACK_CUSTOM.BIN   firmware construit par tools/build_custom.py
 #   sudo emulator/run.sh --reset ...              repart sans les reglages enregistres
 #
@@ -11,9 +12,11 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 [ "$(id -u)" = 0 ] || { echo "A lancer avec sudo (chroot et montages)."; exit 1; }
 reset=0; [ "${1:-}" = --reset ] && { reset=1; shift; }
+ui=1; [ "${1:-}" = --origine ] && { ui=0; shift; }
 pack=${1:-}; [ -z "$pack" ] || pack=$(readlink -f "$pack")
 if [ -z "${EMU_NS:-}" ]; then          # montages et processus prives : tout disparait a la sortie
-    [ $reset = 1 ] && set -- --reset "$@"
+    [ $ui = 1 ] || set -- --origine "$@"
+    [ $reset = 0 ] || set -- --reset "$@"
     EMU_NS=1 exec unshare -m -p -f --kill-child --propagation private "$0" "$@"
 fi
 for c in unsquashfs python3 qemu-arm-static; do command -v $c >/dev/null || { echo "Il manque $c : apt install squashfs-tools python3 qemu-user-static"; exit 1; }; done
@@ -21,7 +24,8 @@ work=${EMU_DIR:-/var/tmp/br551-emu}; R=$work/root
 mkdir -p "$work"; [ $reset = 0 ] || rm -rf "$work/nvm"; mkdir -p "$work/nvm/Sunplus"
 
 # Partitions, extraites a nouveau seulement si la source a change
-tag=$(stat -c '%n %s %Y' "${pack:-$here/../parts/spapp.bin}")
+[ -z "$pack" ] || ui=0
+tag="$ui $(stat -c '%n %s %Y' "${pack:-$here/../parts/spapp.bin}" "$here/../mods/miniui/libminiui.so")"
 if [ "$(cat "$work/tag" 2>/dev/null)" != "$tag" ]; then
     rm -rf "$work/tag" "$work/root" "$work/spsdk" "$work/spapp"
     python3 - "$here/.." "$work" "$pack" <<'P'
@@ -40,7 +44,9 @@ P
     unsquashfs -no-xattrs -d "$work/root" "$work/rootfs.bin" >/dev/null &
     unsquashfs -no-xattrs -d "$work/spsdk" "$work/spsdk.bin" >/dev/null &
     unsquashfs -no-xattrs -d "$work/spapp" "$work/spapp.bin" >/dev/null &
-    wait; rm -f "$work"/rootfs.bin "$work"/spsdk.bin "$work"/spapp.bin; echo "$tag" > "$work/tag"
+    wait; rm -f "$work"/rootfs.bin "$work"/spsdk.bin "$work"/spapp.bin
+    [ $ui = 0 ] || python3 "$here/../tools/build_custom.py" --arbre "$work/spapp"
+    echo "$tag" > "$work/tag"
 fi
 
 # Programmes ARM lances par le firmware lui-meme (sh, cat...)

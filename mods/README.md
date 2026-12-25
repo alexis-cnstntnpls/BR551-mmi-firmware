@@ -3,7 +3,7 @@
 Le dump (`parts/`, `*_fs/`) reste intact. Les modifications s'ajoutent au moment de la construction.
 Rien n'a encore tourné sur une vraie box : tout a été vérifié dans l'émulateur.
 
-| ![Accueil](miniui/captures/accueil.png) | ![Véhicule](miniui/captures/vehicule.png) |
+| ![Accueil](miniui/captures/accueil.png) | ![Menus d'origine](miniui/captures/origine.png) |
 |---|---|
 | ![Réglages](miniui/captures/reglages.png) | ![Recul](miniui/captures/recul.png) |
 
@@ -28,21 +28,26 @@ Options : `--no-ui`, `--no-audio`, `--media-ms 400` (tampon de la musique CarPla
 
 ## Essayer sur le PC
 
+Pas besoin du fichier d'origine :
+
 ```bash
-sudo emulator/run.sh GEMINI_PACK_CUSTOM.BIN
+sudo emulator/run.sh
 ```
 
-Puis ouvrir <http://localhost:8368>. Flèches = molette, Entrée = appui, Échap = retour, clic = tactile.
-Sans argument, le script lance le firmware d'origine. Ni CarPlay, ni Bluetooth, ni vidéo, ni son : il n'y a pas le matériel.
+Puis ouvrir <http://localhost:8368>. Flèches haut/bas = molette, Entrée = appui, Échap = retour, gauche = barre latérale, clic = tactile.
+`--origine` lance l'interface d'origine, `GEMINI_PACK_CUSTOM.BIN` un firmware construit. Au démarrage, valider le message CarPlay avec Entrée.
+Ni CarPlay, ni Bluetooth, ni vidéo, ni son : il n'y a pas le matériel. Quitter les pages Bluetooth ou WebLink d'origine y provoque un plantage,
+avec ou sans nos modifications; l'interface d'origine prend alors le relais, relancer le script.
 
 ## Ce qui change
 
-- **miniui** : accueil, page véhicule, réglages (accent, fond, horloge, tuiles affichées et leur ordre), scrap de tout
-  l'écran, fonctions cachées, guides et radars de recul. Les applications restent celles d'origine.
+- **miniui** : accueil à la manière de l'iDrive 6 des MINI, réglages, scrap de tout l'écran, caméra de recul. Les menus d'origine gardent leurs
+  fonctions et leurs textes, seule leur apparence change (`skin.h`).
+- **Ta photo** : `voiture.png` (détourée) ou `voiture.jpg` sur une clé USB, puis Réglages > Photo de la voiture. Ou `--photo` à la construction.
 - **carplay-audio** : l'iPhone demande jusqu'à 2 s de tampon et la box obéit; le correctif plafonne cette demande.
 - Les annonces vocales chinoises sont remplacées par les anglaises, ce qui libère 2 Mo.
 
-Autorisation et anti-copie (`test_pub.key`, `mtd26/28`) ne sont pas touchées.
+Police : Mukta (SIL OFL), renommée. Autorisation et anti-copie (`test_pub.key`, `mtd26/28`) ne sont pas touchées.
 
 ## Si ça se passe mal
 
@@ -51,21 +56,18 @@ Autorisation et anti-copie (`test_pub.key`, `mtd26/28`) ne sont pas touchées.
 - Plantage : l'interface d'origine prend le relais aussitôt.
 - Écran figé : après trois démarrages interrompus avant 20 s, le suivant se fait avec l'interface d'origine.
 - Retour volontaire : Réglages > À propos, appuyer, redémarrer (vaut pour un démarrage).
-- Retour complet : reflasher le `GEMINI_PACK.BIN` d'origine.
+- Box qui ne démarre plus : `ISPBOOOT.BIN` et touche BACK, voir [docs/MATERIEL.md](../docs/MATERIEL.md). **À demander au vendeur avant de flasher.**
 
 Ce filet couvre l'interface, pas une coupure de courant pendant le flash.
 
 ## À vérifier sur la voiture
 
-- **CAN** : on ignore quelles trames le boîtier relaie. Page Véhicule, tourner la molette pour les voir. Avec une clé USB
-  branchée, elles sont enregistrées dans `can.log`. Les conversions viennent des BMW série E et ne sont pas confirmées sur R56.
-- **Scrap** : passe par `MID_DISP_Set_OSD_Window_Scaling`. Si la puce refuse, seules les pages de miniui sont réduites.
-  Sans confirmation, les marges reviennent seules au bout de 15 s.
-- **Recul** : angle et capteurs viennent du même appel que l'original. Le tracé des guides est à ajuster à l'œil (hauteur réglable);
-  ne pas s'y fier avant.
-- **Tactile** : l'interface le gère, mais l'écran d'origine n'a pas de dalle. Pilote présent : Goodix GT9xx sur I²C
-  (`touch-driver.ko`).
-- **Fonctions cachées** : ce sont des interrupteurs du firmware; certains services ne feront rien sur cette box.
+- **Données** : avec une clé USB branchée, les trames reçues sont notées dans `can.log`. Une valeur jamais reçue n'est pas affichée.
+- **Scrap** : passe par `MID_DISP_Set_OSD_Window_Scaling`. Si la puce refuse, seules les pages de miniui sont réduites. Sans confirmation, les
+  marges reviennent seules au bout de 15 s.
+- **Recul** : angle et capteurs viennent du même appel que l'original, le tracé est à ajuster à l'œil. Ne pas s'y fier avant.
+
+Voir aussi [docs/MATERIEL.md](../docs/MATERIEL.md) : secours, tactile, DIP, CAN.
 
 ## Recompiler miniui
 

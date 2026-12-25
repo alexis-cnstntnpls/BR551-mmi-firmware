@@ -7,6 +7,10 @@
 // Tout le reste (CarPlay, telephone, camera...) reste le code d'origine, lance par son propre slot.
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QWidget>
+#include <QtWidgets/QAbstractSlider>
+#include <QtWidgets/QStyleOptionViewItem>
+#include <QtGui/QFontDatabase>
+#include <QtGui/QImageReader>
 #include <QtGui/QMouseEvent>
 #include <QtCore/QDateTime>
 #include <QtCore/QFile>
@@ -24,31 +28,33 @@ extern "C" { __attribute__((visibility("hidden"))) void *__dso_handle = &__dso_h
 CarData car;
 static const int W = 1024, H = 600;                    // canevas d'origine (runtime.cfg)
 static const char INI[] = "/media/flash/nvm/Sunplus/miniui.ini";
+static const char PHOTO[] = "/media/flash/nvm/Sunplus/voiture.png", PHOTO_STOCK[] = "/application/etc/miniui/voiture.png";
+static const char *USB[] = { "/media/sda1", "/media/sda", "/media/sdb1", "/media/sdb" };
 static const char FAIL[] = "/media/flash/nvm/miniui.fail";
 
 template <class F> static F sym(const char *name, void *from = RTLD_DEFAULT) { return reinterpret_cast<F>(dlsym(from, name)); }
 
 // ---------------------------------------------------------------- reglages
 struct Accent { const char *name; QRgb color; };
-static const Accent ACCENTS[] = { { "Orange", 0xffff8a1f }, { "Rouge", 0xffff4d4d }, { "Bleu", 0xff4da3ff },
-                                  { "Vert", 0xff3ddc97 }, { "Jaune", 0xffffd23f }, { "Blanc", 0xffe8ecf1 } };
-struct Backdrop { const char *name; QRgb top, bottom; };
-static const Backdrop BACKDROPS[] = { { "Nuit", 0xff10141b, 0xff05070a }, { "Graphite", 0xff2a2e35, 0xff14161a },
-                                      { "Vert anglais", 0xff0f3029, 0xff06120f }, { "Bleu profond", 0xff12294a, 0xff060d1a },
-                                      { "Noir", 0xff000000, 0xff000000 } };
+static const Accent ACCENTS[] = { { "Jaune", 0xffffc93c }, { "Orange", 0xffff8a1f }, { "Rouge", 0xffff4d4d }, { "Bleu", 0xff4da3ff },
+                                  { "Vert", 0xff3ddc97 }, { "Blanc", 0xffe8ecf1 } };
+struct Backdrop { const char *name; QRgb dark, mid, light; };
+static const Backdrop BACKDROPS[] = { { "Bleu MINI", 0xff0b4f80, 0xff13809f, 0xff38c2bc }, { "Vert anglais", 0xff07322b, 0xff17644f, 0xff56b58b },
+                                      { "Rouge", 0xff4a0d1c, 0xff962638, 0xffe5693f }, { "Violet", 0xff25174f, 0xff56379c, 0xffb673d6 },
+                                      { "Nuit", 0xff080b10, 0xff17202b, 0xff43596d } };
 #define COUNT(a) int(sizeof(a) / sizeof((a)[0]))
 
-struct Tile { const char *id, *label, *activity; bool shown; };   // activity vide : page interne
+struct Tile { const char *id, *label, *info, *activity; bool shown; };   // activity vide : page interne
 static const Tile TILES[] = {
-    { "carplay", "CarPlay", "startcarplay", true },      { "androidauto", "Android Auto", "launchgoogleauto", true },
-    { "music", "Musique", "btMusicMode", true },         { "phone", "Téléphone", "btphone", true },
-    { "camera", "Caméra", "camera", true },              { "vehicle", "Véhicule", "", true },
-    { "settings", "Réglages", "", true },                { "origin", "Écran MINI", "exit", true },
-    { "usb", "USB", "usb", false },                      { "airplay", "AirPlay", "airplay", false },
-    { "aux", "Entrée AUX", "auxin", false },             { "autolink", "Autolink", "launchautolink", false },
-    { "youtube", "YouTube", "youtube", false },          { "hicar", "HiCar", "hicar", false },
-    { "carlife", "CarLife", "launchcarlife", false },    { "iosmirror", "Recopie iPhone", "launchiosmirror", false },
+    { "vehicle", "Ma MINI", "", "", true },                        { "carplay", "CarPlay", "Sans fil", "startcarplay", true },
+    { "music", "Musique", "Bluetooth", "btMusicMode", true },      { "phone", "Téléphone", "Bluetooth", "btphone", true },
+    { "camera", "Caméra", "", "camera", true },                    { "androidauto", "Android Auto", "Sans fil", "launchgoogleauto", true },
+    { "origin", "Écran MINI", "Système d'origine", "exit", true }, { "settings", "Réglages", "", "", true },
+    { "airplay", "AirPlay", "Recopie d'écran", "airplay", false }, { "usb", "USB", "", "usb", false },
+    { "autolink", "Autolink", "", "launchautolink", false },
 };
+// Raccourcis de la barre laterale (incliner la molette a gauche, ou toucher).
+static const struct { const char *id, *label; } SIDE[] = { { "music", "MÉDIA" }, { "com", "COM" }, { "carplay", "CARPLAY" }, { "vehicle", "MINI" }, { "settings", "RÉGLAGES" } };
 static const Tile *tile(const QString &id) { for (int i = 0; i < COUNT(TILES); i++) if (id == TILES[i].id) return &TILES[i]; return 0; }
 
 struct Config {
@@ -125,27 +131,37 @@ struct Stock {
 };
 struct StockSwitch { const char *name, *label; };
 static const StockSwitch SWITCHES[] = {
-    { "MINIAdaptation", "Adaptation écran MINI" },        { "MiniTouchPad", "Pavé tactile MINI" },
-    { "TurnOnFullScreen", "Recul en plein écran" },       { "TurnOnTrack", "Trajectoire d'origine" },
-    { "TurnOnRadar", "Radars d'origine" },                { "CanDialog", "Alerte erreur CAN" },
-    { "CPAutoNight", "CarPlay : mode nuit auto" },        { "EnableCPUpDownKey", "CarPlay : touches haut/bas" },
+    { "MINIAdaptation", "Adaptation à l'écran MINI" }, { "MiniTouchPad", "Pavé tactile MINI" },
     { "CPVolFromKnob", "CarPlay : volume à la molette" }, { "MaxFps30", "CarPlay : limiter à 30 images/s" },
-    { "AutoBacklight", "Rétroéclairage auto" },           { "Bongiovi", "Traitement audio Bongiovi" },
-    { "SPHiCar", "Service HiCar" },                       { "SPCarlife", "Service CarLife" },
-    { "SPIosMirror", "Service recopie iPhone" },          { "SPAutoLink", "Service Autolink" },
-    { "SPAirPlay", "Service AirPlay" },                   { "YTshow", "YouTube" },
+    { "AutoBacklight", "Rétroéclairage automatique" }, { "CanDialog", "Alerte d'erreur CAN" },
 };
+
+#define HOOK(ret, name, args, mangled) extern "C" __attribute__((visibility("default"))) ret name args __asm__(mangled); ret name args
+// L'original est dans une bibliotheque liee au Launcher (RTLD_NEXT) ou dans un module charge plus tard, hors portee globale.
+static void *original(const char *name) {
+    static const char *libs[] = { "libsetupviews.so.1", "libcomviews.so.1", "libcomwidgets.so.1", "libmediaviews.so.1", "libfileviews.so.1" };
+    void *f = dlsym(RTLD_NEXT, name);
+    for (int i = 0; !f && i < COUNT(libs); i++) if (void *h = dlopen(libs[i], RTLD_LAZY | RTLD_NOLOAD)) { f = dlsym(h, name); dlclose(h); }
+    return f;
+}
+#define NEXT(type, mangled) static type next = reinterpret_cast<type>(original(mangled))
+
+#include "skin.h"
 
 // ---------------------------------------------------------------- pages
 class Shell : public QWidget {
 public:
-    enum Page { Home, Vehicle, CanLog, Settings, Tiles, Reverse, Margins, Hidden, About };
-    Shell(QWidget *home) : QWidget(home), view(home), page(Home), focus(0), scroll(0), moving(false), marginsOk(true), stockNext(false), confirm(0), pressed(-1), slide(1) {
+    enum Page { Home, Vehicle, Settings, Tiles, Reverse, Margins, Hidden, About };
+    Shell(QWidget *home) : QWidget(home), view(home), page(Home), focus(0), scroll(0), side(-1), pos(0), moving(false), marginsOk(true), stockNext(false), confirm(0), pressed(-1), slide(1) {
         setObjectName("miniui"); setAttribute(Qt::WA_OpaquePaintEvent);
         setGeometry(home->rect());
         marginsOk = applyMargins(size());
         tick.setInterval(250); connect(&tick, &QTimer::timeout, [this] { onTick(); }); tick.start();
-        anim.setInterval(33); connect(&anim, &QTimer::timeout, [this] { slide += 0.2; if (slide >= 1) { slide = 1; anim.stop(); } update(); });
+        anim.setInterval(33); connect(&anim, &QTimer::timeout, [this] {
+            slide = qMin(qreal(1), slide + qreal(0.2)); pos *= qreal(0.62); if (!cfg.animate || qAbs(pos) < 0.02) pos = 0;
+            if (slide >= 1 && pos == 0) anim.stop();
+            update();
+        });
         show(); raise();
     }
     // La molette ne nous revient que si rien (dialogue, camera, menu) n'est affiche par-dessus.
@@ -154,24 +170,24 @@ public:
     bool isStockNext() const { return stockNext; }
 
     bool key(int k, int state) {                        // codes de KnobManager::onKeyEvent; action au relachement
-        if (k == 3 && page == Home) return false;
+        if (k == 3 && page == Home && side < 0) return false;
         if (k > 9 || k == 2 || k == 5) return false;
         if (state != 0) return true;
         switch (k) {
-        case 0: move(-1); break;
-        case 1: move(1); break;
+        case 0: side >= 0 ? sideMove(-1) : move(-1); break;
+        case 1: side >= 0 ? sideMove(1) : move(1); break;
         case 3: back(); break;
         case 4: activate(); break;
-        case 6: page == Home ? move(-1) : adjust(-1); break;
-        case 7: page == Home ? move(1) : adjust(1); break;
-        case 8: move(page == Home ? -4 : -1); break;
-        case 9: move(page == Home ? 4 : 1); break;
+        case 6: if (page != Home) adjust(-1); else if (side < 0) { side = 2; update(); } break;
+        case 7: if (page != Home) adjust(1); else if (side >= 0) { side = -1; update(); } else move(1); break;
+        case 8: side >= 0 ? sideMove(-1) : move(-1); break;
+        case 9: side >= 0 ? sideMove(1) : move(1); break;
         }
         return true;
     }
 
 protected:
-    QWidget *view; Page page; int focus, scroll; bool moving, marginsOk, stockNext; int confirm; int pressed; QPoint pressAt; qreal slide;
+    QWidget *view; Page page; int focus, scroll, side; qreal pos; QImage homeBack, photo; QString notice; bool moving, marginsOk, stockNext; int confirm; int pressed; QPoint pressAt; qreal slide;
     QTimer tick, anim; int old[4]; QString lastMinute; uint lastTotal;
 
     struct Row { QString label, value; };
@@ -183,12 +199,13 @@ protected:
         case Settings:
             ROW("Couleur d'accent", QString::fromUtf8(ACCENTS[cfg.accent].name));
             ROW("Fond", QString::fromUtf8(BACKDROPS[cfg.backdrop].name));
+            ROW("Photo de la voiture", QFile::exists(PHOTO) ? QString::fromUtf8("la tienne") : QString::fromUtf8("générique, importer d'une clé USB"));
             ROW("Horloge 24 h", cfg.clock24 ? yes : no);
             ROW("Animations", cfg.animate ? yes : no);
             ROW("Tuiles de l'accueil", QString::fromUtf8("%1 affichées").arg(cfg.visible().size()));
             ROW("Scrap : marges de tout l'écran", QString("%1 / %2 / %3 / %4").arg(cfg.left).arg(cfg.top).arg(cfg.right).arg(cfg.bottom));
             ROW("Caméra de recul", QString());
-            ROW("Fonctions cachées", QString());
+            ROW("Options cachées de la box", QString());
             ROW("Réglages d'origine de la box", QString());
             ROW("À propos", QString());
             break;
@@ -218,29 +235,31 @@ protected:
     }
     static QList<int> switches() { QList<int> v; for (int i = 0; i < COUNT(SWITCHES); i++) if (Stock::get(SWITCHES[i].name).isValid()) v << i; return v; }
 
-    int count() const { return page == Home ? cfg.visible().size() : page == Vehicle || page == CanLog || page == About ? 1 : rows().size(); }
-    void open(Page p) { page = p; focus = scroll = 0; moving = false; slide = cfg.animate ? 0 : 1; if (cfg.animate) anim.start(); update(); }
+    int count() const { return page == Home ? cfg.visible().size() : page == Vehicle || page == About ? 1 : rows().size(); }
+    void open(Page p) { page = p; focus = scroll = 0; moving = false; slide = cfg.animate ? 0 : 1; side = -1; pos = 0; homeBack = QImage(); photo = QImage(); notice.clear(); if (cfg.animate) anim.start(); update(); }
     void back() {
+        if (side >= 0) { side = -1; update(); return; }
         if (moving) { moving = false; cfg.save(); update(); return; }
-        if (page == Margins) { if (confirm) revert(); open(Settings); focus = 5; return; }
+        if (page == Margins) { if (confirm) revert(); open(Settings); focus = 6; reveal(); return; }
         Page from = page;
-        open(page == CanLog ? Vehicle : page == Tiles || page == Reverse || page == Hidden || page == About ? Settings : Home);
-        if (from == Tiles) focus = 4; else if (from == Reverse) focus = 6; else if (from == Hidden) focus = 7; else if (from == About) focus = 9;
-        else if (page == Home) focus = qMax(0, cfg.visible().indexOf(from == Settings ? "settings" : "vehicle"));
+        open(page == Tiles || page == Reverse || page == Hidden || page == About ? Settings : Home);
+        if (from == Tiles) focus = 5; else if (from == Reverse) focus = 7; else if (from == Hidden) focus = 8; else if (from == About) focus = 10;
+        else if (page == Home) focus = qMax(0, cfg.visible().indexOf(from == Settings ? "settings" : "vehicle")); reveal();
     }
     void move(int d) {
-        if (page == Vehicle) { open(CanLog); return; }
-        if (page == CanLog) { open(Vehicle); return; }
+        if (page == Vehicle) return;
         int n = count(), f = focus + d;
+        if (page == Home) { focus = (f % n + n) % n; pos = cfg.animate ? pos + d : 0; if (cfg.animate) anim.start(); update(); return; }   // boucle
         if (f < 0 || f >= n) { if (qAbs(d) > 1) return; f = qBound(0, f, n - 1); }
         if (moving && f != focus) cfg.order.move(focus, f);
         focus = f; reveal(); update();
     }
-    void reveal() { if (page == Home) scroll = focus / 8 * 8; else { if (focus < scroll) scroll = focus; if (focus > scroll + 5) scroll = focus - 5; } }
+    void sideMove(int d) { side = qBound(0, side + d, COUNT(SIDE) - 1); update(); }
+    void reveal() { if (page != Home) { if (focus < scroll) scroll = focus; if (focus > scroll + 5) scroll = focus - 5; } }
 
     void activate() {
         if (page == Home) {
-            const Tile *t = tile(cfg.visible().value(focus));
+            const Tile *t = side >= 0 ? tile(side == 1 ? "phone" : SIDE[side].id) : tile(cfg.visible().value(focus));
             if (!t) return;
             if (!qstrcmp(t->id, "vehicle")) open(Vehicle);
             else if (!qstrcmp(t->id, "settings")) open(Settings);
@@ -248,12 +267,12 @@ protected:
             return;
         }
         if (page == Settings) switch (focus) {
-            case 4: open(Tiles); return;
-            case 5: old[0] = cfg.left; old[1] = cfg.top; old[2] = cfg.right; old[3] = cfg.bottom; open(Margins); return;
-            case 6: open(Reverse); return;
-            case 7: open(Hidden); return;
-            case 8: launch("setup"); return;
-            case 9: open(About); return;
+            case 5: open(Tiles); return;
+            case 6: old[0] = cfg.left; old[1] = cfg.top; old[2] = cfg.right; old[3] = cfg.bottom; open(Margins); return;
+            case 7: open(Reverse); return;
+            case 8: open(Hidden); return;
+            case 9: launch("setup"); return;
+            case 10: open(About); return;
         }
         if (page == Tiles) { // appui : afficher/masquer; gauche/droite : deplacer
             if (moving) { moving = false; cfg.save(); update(); return; }
@@ -263,7 +282,7 @@ protected:
         }
         if (page == Margins && focus == 4) { cfg.left = cfg.top = cfg.right = cfg.bottom = 0; confirm = 0; marginsOk = applyMargins(size()); cfg.save(); update(); return; }
         if (page == Margins && focus == 5) { confirm = 0; cfg.save(); back(); return; }
-        if (page == Vehicle || page == CanLog) { move(1); return; }
+        if (page == Vehicle) { back(); return; }
         if (page == About) { stockNext = !stockNext; if (FILE *f = fopen(FAIL, "w")) { fputs(stockNext ? "3\n" : "0\n", f); fclose(f); } update(); return; }   // lu par launcher.sh
         adjust(1);
     }
@@ -272,8 +291,9 @@ protected:
         case Settings:
             if (focus == 0) cfg.accent = (cfg.accent + d + COUNT(ACCENTS)) % COUNT(ACCENTS);
             else if (focus == 1) cfg.backdrop = (cfg.backdrop + d + COUNT(BACKDROPS)) % COUNT(BACKDROPS);
-            else if (focus == 2) cfg.clock24 = !cfg.clock24;
-            else if (focus == 3) cfg.animate = !cfg.animate;
+            else if (focus == 2) { importPhoto(); update(); return; }
+            else if (focus == 3) cfg.clock24 = !cfg.clock24;
+            else if (focus == 4) cfg.animate = !cfg.animate;
             else return;
             break;
         case Tiles: moving = !moving; update(); return;
@@ -292,7 +312,7 @@ protected:
             Stock::set(SWITCHES[i].name, !Stock::get(SWITCHES[i].name).toBool()); update(); return; }
         default: move(d); return;
         }
-        cfg.save(); update();
+        homeBack = QImage(); cfg.save(); update();
     }
     void revert() { cfg.left = old[0]; cfg.top = old[1]; cfg.right = old[2]; cfg.bottom = old[3]; confirm = 0; marginsOk = applyMargins(size()); update(); }
     void launch(const char *activity) { QMetaObject::invokeMethod(view, "srcItemSelected", Qt::QueuedConnection, Q_ARG(QString, QString(activity))); }
@@ -306,7 +326,8 @@ protected:
         if (!isVisible()) return;
         if (++n % 4 == 0) restack();
         uint total = car.total;
-        if ((page == Vehicle || page == CanLog) && total != lastTotal) { lastTotal = total; update(); }
+        if (page == Home && total != lastTotal && n % 8 == 0) { lastTotal = total; update(); }
+        if ((page == Vehicle) && total != lastTotal) { lastTotal = total; update(); }
         QString m = QTime::currentTime().toString("hh:mm");
         if (page == Home && m != lastMinute) { lastMinute = m; update(); }
     }
@@ -331,74 +352,157 @@ protected:
         QRectF r = rect();                                  // pages dessinees en 1024x600, centrees si l'ecran a un autre format
         if (!marginsOk) r.adjust(cfg.left, cfg.top, -cfg.right, -cfg.bottom);
         qreal k = qMin(r.width() / W, r.height() / H);
-        QTransform t; t.translate(r.center().x() - W * k / 2, r.center().y() - H * k / 2); t.scale(k, k);
+        QTransform t; if (k != 1) { t.translate(r.center().x() - W * k / 2, r.center().y() - H * k / 2); t.scale(k, k); }
         return t;
     }
-    static QFont font(int px) { QFont f("Droid Sans"); f.setPixelSize(px); return f; }
-    static void text(QPainter &p, const QRectF &r, int flags, const QString &s, int px, const QColor &c) {
-        QFont f = font(px);
+    static QFont font(int px) { QFont f("Mini UI"); f.setPixelSize(px + px / 12); return f; }
+    static void text(QPainter &p, const QRectF &r, int flags, const QString &s, int px, const QColor &c, bool bold = false) {
+        QFont f = font(px); f.setBold(bold);
         while (px > 12 && QFontMetrics(f).width(s) > r.width()) f.setPixelSize(--px);       // jamais de texte rogne
         p.setFont(f); p.setPen(c); p.drawText(r, flags, s);
     }
-    QRectF tileRect(int i) const { return QRectF(316 + (i % 4) * 172, 60 + (i / 4) * 244, 156, 228); }
-    QRectF rowRect(int i) const { return QRectF(60, 112 + i * 76, W - 120, 66); }
+    QRectF rowRect(int i) const { return QRectF(96, 104 + i * 78, W - 156, 68); }
 
     void paintEvent(QPaintEvent *) {
         QPainter p(this);
-        QLinearGradient g(0, 0, 0, height());
-        g.setColorAt(0, QColor(BACKDROPS[cfg.backdrop].top)); g.setColorAt(1, QColor(BACKDROPS[cfg.backdrop].bottom));
-        p.fillRect(rect(), marginsOk ? QBrush(g) : QBrush(Qt::black));
-        if (!marginsOk) p.fillRect(rect().adjusted(cfg.left, cfg.top, -cfg.right, -cfg.bottom), g);
-        p.setTransform(fit());
+        if (fit().isIdentity()) p.drawImage(0, 0, backdrop());
+        else { p.fillRect(rect(), marginsOk ? QColor(BACKDROPS[cfg.backdrop].dark).darker(page == Home ? 100 : 170) : QColor(Qt::black)); p.setTransform(fit()); p.setRenderHint(QPainter::SmoothPixmapTransform); p.drawImage(0, 0, backdrop()); }
         p.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
         qreal e = 1 - (1 - slide) * (1 - slide);
-        p.translate((1 - e) * 60, 0);
-        if (page == Home) paintHome(p); else if (page == Vehicle) paintVehicle(p); else if (page == CanLog) paintCan(p);
+        if (page != Home) p.translate((1 - e) * 60, 0);
+        if (page == Home) paintHome(p); else if (page == Vehicle) paintVehicle(p);
         else if (page == About) paintAbout(p); else paintRows(p);
     }
-    void paintHome(QPainter &p) {
-        QDateTime now = QDateTime::currentDateTime();
-        QLocale fr(QLocale::French);
-        text(p, QRectF(40, 150, 250, 110), Qt::AlignLeft | Qt::AlignVCenter, now.toString(cfg.clock24 ? "HH:mm" : "h:mm"), 96, Qt::white);
-        text(p, QRectF(42, 262, 250, 34), Qt::AlignLeft | Qt::AlignVCenter, fr.toString(now.date(), "dddd d MMMM"), 26, QColor(255, 255, 255, 170));
-        p.fillRect(QRectF(44, 318, 56, 4), cfg.color());
-        double v;
-        if (car.value(CarData::Outside, v)) text(p, QRectF(42, 340, 250, 34), Qt::AlignLeft | Qt::AlignVCenter, QString::fromUtf8("%1 °C dehors").arg(v, 0, 'f', 1), 26, QColor(255, 255, 255, 170));
-        QStringList ids = cfg.visible();
-        for (int i = scroll; i < qMin(scroll + 8, ids.size()); i++) {
-            const Tile *t = tile(ids[i]); QRectF r = tileRect(i - scroll); bool on = i == focus;
-            p.setPen(on ? QPen(cfg.color(), 4) : QPen(QColor(255, 255, 255, 20), 1));
-            p.setBrush(QColor(255, 255, 255, on ? 34 : 16)); p.drawRoundedRect(r, 24, 24);
-            glyph(p, ids[i], QRectF(r.center().x() - 38, r.y() + 44, 76, 76), on ? cfg.color() : QColor(235, 238, 242));
-            text(p, r.adjusted(10, 146, -10, -26), Qt::AlignCenter, QString::fromUtf8(t->label), 23, on ? Qt::white : QColor(255, 255, 255, 190));
+    // Accueil a la maniere de l'iDrive 6 des MINI : barre laterale en arc, apercu choisi dans un grand cercle, ses
+    // voisins de part et d'autre. Tout le decor fixe est dessine une fois en RGB opaque, puis simplement recopie.
+    // QImage et jamais QPixmap : celle de la box a un champ de plus que Qt 5.3.2, toute instance deborderait.
+    static QPointF hub() { return QPointF(568, 322); }
+    enum { R = 194 };
+    const QImage &backdrop() {
+        if (page != Home) return plainBackdrop();
+        QImage &pm = homeBack;
+        if (!pm.isNull()) return pm;
+        const Backdrop &b = BACKDROPS[cfg.backdrop];
+        const QColor dark(b.dark), mid(b.mid), light(b.light);
+        QImage im(W, H, QImage::Format_RGB32); QPainter p(&im); p.setRenderHint(QPainter::Antialiasing); p.setPen(Qt::NoPen);
+        const QRectF all(0, 0, W, H);
+        QLinearGradient g(0, 0, W * 0.8, H); g.setColorAt(0, dark); g.setColorAt(0.6, mid); g.setColorAt(1, dark.lighter(125)); p.fillRect(all, g);
+        QRadialGradient glow(hub().x() - 60, H + 40, 560); QColor c = light; c.setAlpha(190); glow.setColorAt(0, c); c.setAlpha(0); glow.setColorAt(1, c); p.fillRect(all, glow);
+        QPainterPath side; side.addRect(QRectF(0, 0, 220, H)); QPainterPath bulge; bulge.addEllipse(QPointF(118 + 560, H / 2), 560, 560);
+        QLinearGradient slate(0, 0, 0, H); slate.setColorAt(0, QColor(30, 50, 68, 235)); slate.setColorAt(1, QColor(38, 44, 58, 240)); p.fillPath(side.subtracted(bulge), slate);
+        const QPointF o = hub(); QPainterPath ring, disc; ring.addEllipse(o, R + 42, R + 42); disc.addEllipse(o, R, R);
+        QLinearGradient halo(o.x() - R, o.y() + R, o.x() + R, o.y() - R); c = light.lighter(118); c.setAlpha(165); halo.setColorAt(0, c); c.setAlpha(95); halo.setColorAt(1, c); p.fillPath(ring.subtracted(disc), halo);
+        QLinearGradient in(0, o.y() - R, 0, o.y() + R); in.setColorAt(0, QColor((dark.red() + mid.red()) / 2, (dark.green() + mid.green()) / 2, (dark.blue() + mid.blue()) / 2)); in.setColorAt(0.5, mid); in.setColorAt(1, QColor::fromRgb((mid.red() + light.red()) / 2, (mid.green() + light.green()) / 2, (mid.blue() + light.blue()) / 2)); p.fillPath(disc, in);
+        QPainterPath veil; veil.addEllipse(QPointF(o.x() + 46, o.y() - 112), 140, 140); p.fillPath(veil.intersected(ring), QColor(6, 40, 58, 78));
+        QConicalGradient rim(o, 60); rim.setColorAt(0, light.lighter(135)); rim.setColorAt(0.35, light.lighter(170)); rim.setColorAt(0.7, light.lighter(150)); rim.setColorAt(1, light.lighter(135));
+        p.setBrush(Qt::NoBrush); p.setPen(QPen(QBrush(rim), 5)); p.drawEllipse(o, R + 1, R + 1);
+        p.end();
+        return pm = im;
+    }
+    static QImage loadPhoto(const QString &file, const QSize &box, Qt::AspectRatioMode mode) {
+        QImageReader in(file); QSize s = in.size();
+        if (!s.isValid()) return QImage();
+        in.setScaledSize(s.scaled(box, mode));                                 // decodage reduit : une photo de 12 Mpx tient en memoire
+        return in.read();
+    }
+    // Photo detouree (PNG transparent) : posee telle quelle. Photo ordinaire : recadree en rond.
+    void drawCar(QPainter &p, const QPointF &c, qreal w, bool center, qreal zoom = 1) {
+        if (photo.isNull()) photo = loadPhoto(QFile::exists(PHOTO) ? PHOTO : PHOTO_STOCK, QSize(620, 620), Qt::KeepAspectRatio);
+        if (photo.isNull()) return;
+        p.setRenderHint(QPainter::SmoothPixmapTransform);
+        if (photo.hasAlphaChannel()) { qreal h = w * photo.height() / photo.width(); p.drawImage(QRectF(c.x() - w / 2, c.y() - h / 2, w, h), photo); return; }
+        qreal d = (center ? 180 : 140) * zoom, k = qMin(photo.width(), photo.height());
+        QPainterPath o; o.addEllipse(c, d / 2, d / 2); p.save(); p.setClipPath(o);
+        p.drawImage(QRectF(c.x() - d / 2, c.y() - d / 2, d, d), photo, QRectF((photo.width() - k) / 2, (photo.height() - k) / 2, k, k)); p.restore();
+        p.setBrush(Qt::NoBrush); p.setPen(QPen(QColor(255, 255, 255, 200), 3)); p.drawEllipse(c, d / 2, d / 2);
+    }
+    void importPhoto() {
+        static const char *names[] = { "voiture.png", "voiture.jpg", "voiture.jpeg", "VOITURE.PNG", "VOITURE.JPG" };
+        for (int i = 0; i < COUNT(USB); i++) for (int k = 0; k < COUNT(names); k++) {
+            QImage im = loadPhoto(QString(USB[i]) + "/" + names[k], QSize(520, 520), Qt::KeepAspectRatio);
+            if (im.isNull()) continue;
+            notice = im.save(PHOTO, "PNG") ? QString::fromUtf8("photo importée") : QString::fromUtf8("enregistrement impossible");
+            return;
         }
-        int pages = (ids.size() + 7) / 8;
+        notice = QString::fromUtf8("voiture.png ou .jpg introuvable sur la clé");
+    }
+    void reading(QStringList &out, CarData::Field f, int dec, const char *unit) {
+        double v; if (car.value(f, v)) out << QString::number(v, 'f', dec).replace('.', ',') + " " + QString::fromUtf8(unit);
+    }
+    // near : 1 au centre, 0 sur les cotes.
+    void widget(QPainter &p, const Tile *t, qreal x, qreal near, qreal alpha) {
+        p.setOpacity(alpha);
+        const bool on = near > 0.5; const QColor head = on ? cfg.color() : QColor(Qt::white);
+        const qreal top = 168 - 10 * near, w = 176 + 110 * near;
+        if (!on) { p.setPen(Qt::NoPen); p.setBrush(QColor(6, 62, 84, 95)); p.drawEllipse(QPointF(x, top), 28, 28); }
+        glyph(p, t->id, QRectF(x - 17, top - 17, 34, 34), head);
+        text(p, QRectF(x - w / 2, top + 22, w, 30), Qt::AlignCenter, QString::fromUtf8(t->label).toUpper(), 22, head, true);
+        if (!qstrcmp(t->id, "vehicle")) {
+            QStringList v;                                                      // jamais de valeur que la voiture n'envoie pas
+            reading(v, CarData::Range, 0, "km"); reading(v, CarData::Speed, 0, "km/h");
+            for (int i = 0; i < qMin(2, v.size()); i++) {
+                const QString id = v[i].endsWith("km") ? "range" : "speed";
+                glyph(p, id, QRectF(x - 76, 226 + 40 * i, 28, 28), Qt::white); text(p, QRectF(x - 36, 222 + 40 * i, 130, 36), Qt::AlignLeft | Qt::AlignVCenter, v[i], 27, Qt::white);
+            }
+            drawCar(p, QPointF(x, v.isEmpty() ? 346 : 390), 186 + 104 * near, on, v.isEmpty() ? 1.25 : 1);
+        } else {
+            const qreal d = 92 + 44 * near;
+            for (int k = 7; k > 0; k -= 2) glyph(p, t->id, QRectF(x - d / 2 + k, 328 - d / 2 + k, d, d), QColor(4, 48, 66, 26));      // ombre portee
+            glyph(p, t->id, QRectF(x - d / 2, 328 - d / 2, d, d), Qt::white);
+            text(p, QRectF(x - w / 2, 408, w, 30), Qt::AlignCenter, QString::fromUtf8(t->info), 21, QColor(255, 255, 255, 200));
+        }
+        p.fillRect(QRectF(x - 32, 474 + 8 * near, 64, 3), QColor(255, 255, 255, 215));
+        p.setOpacity(1);
+    }
+    static QPointF sidePos(int i) { qreal y = 84 + i * 108, dy = y - H / 2; return QPointF(62 + dy * dy / 3400, y); }
+    void paintHome(QPainter &p) {
+        for (int i = 0; i < COUNT(SIDE); i++) {
+            QPointF c = sidePos(i); QColor k = side == i ? cfg.color() : QColor(255, 255, 255, 225);
+            if (side == i) { p.setPen(Qt::NoPen); p.setBrush(QColor(255, 255, 255, 38)); p.drawEllipse(c + QPointF(0, 8), 48, 48); }
+            glyph(p, SIDE[i].id, QRectF(c.x() - 18, c.y() - 24, 36, 36), k);
+            text(p, QRectF(c.x() - 52, c.y() + 16, 104, 24), Qt::AlignCenter, QString::fromUtf8(SIDE[i].label), 16, k);
+        }
+        p.setBrush(Qt::NoBrush); p.setPen(QPen(QColor(255, 255, 255, side >= 0 ? 90 : 220), 4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        QPainterPath arrow(QPointF(146, 286)); arrow.lineTo(132, 300); arrow.lineTo(146, 314); p.drawPath(arrow);
+        QStringList ids = cfg.visible(); const int n = ids.size();
+        for (int k = -2; k <= 2; k++) {                                             // place -1, 0, 1; les autres entrent et sortent en fondu
+            qreal at = k + pos, d = qAbs(at);
+            if (d > 1.7 || (n < 5 && qAbs(k) > 1)) continue;
+            qreal x = at < 0 ? hub().x() + at * 328 : hub().x() + at * 332;
+            widget(p, tile(ids[((focus + k) % n + n) % n]), x, qMax(qreal(0), 1 - d), d <= 1 ? 1 : qMax(qreal(0), 1 - (d - 1) / qreal(0.7)));
+        }
+        QDateTime now = QDateTime::currentDateTime(); double v;
+        QString s = QLocale(QLocale::French).toString(now.date(), "ddd d MMM");
+        if (car.value(CarData::Outside, v)) s += QString::fromUtf8("    %1 °C").arg(QString::number(v, 'f', 1).replace('.', ','));
+        text(p, QRectF(W - 460, 14, 340, 40), Qt::AlignRight | Qt::AlignVCenter, s, 23, QColor(255, 255, 255, 215));
+        text(p, QRectF(W - 112, 14, 88, 40), Qt::AlignRight | Qt::AlignVCenter, now.toString(cfg.clock24 ? "HH:mm" : "h:mm"), 28, Qt::white);
         p.setPen(Qt::NoPen);
-        for (int i = 0; pages > 1 && i < pages; i++) { p.setBrush(i == scroll / 8 ? cfg.color() : QColor(255, 255, 255, 60)); p.drawEllipse(QPointF(652 + (i - (pages - 1) / 2.0) * 24, 568), 5, 5); }
+        for (int i = 0; i < n; i++) { p.setBrush(i == focus ? QColor(Qt::white) : QColor(8, 62, 82, 220)); qreal r = i == focus ? 4.5 : 3.5; p.drawEllipse(QPointF(hub().x() + (i - (n - 1) / 2.0) * 17, 537), r, r); }
     }
     void title(QPainter &p, const char *t, const QString &hint = QString()) {
-        text(p, QRectF(60, 28, 560, 60), Qt::AlignLeft | Qt::AlignVCenter, QString::fromUtf8(t), 38, Qt::white);
-        text(p, QRectF(600, 28, W - 660, 60), Qt::AlignRight | Qt::AlignVCenter, hint, 21, QColor(255, 255, 255, 140));
+        glyph(p, "home", QRectF(58, 30, 34, 34), Qt::white);
+        text(p, QRectF(114, 20, 470, 54), Qt::AlignLeft | Qt::AlignVCenter, QString::fromUtf8(t).toUpper(), 28, Qt::white, true);
+        text(p, QRectF(560, 20, 290, 54), Qt::AlignRight | Qt::AlignVCenter, hint, 20, QColor(255, 255, 255, 210));
+        text(p, QRectF(W - 160, 20, 110, 54), Qt::AlignRight | Qt::AlignVCenter, QTime::currentTime().toString(cfg.clock24 ? "HH:mm" : "h:mm"), 28, Qt::white, true);
+        const qreal n = page == Vehicle || page == About ? 0 : rows().size();
+        sideArc(p, 78, 108, H - 40, true, n > 6 ? scroll / n : 0, n > 6 ? (scroll + 6) / n : 0);
     }
     void paintRows(QPainter &p) {
         switch (page) {
-        case Settings: title(p, "Réglages"); break;
+        case Settings: title(p, "Réglages", notice); break;
         case Tiles: title(p, "Tuiles de l'accueil", QString::fromUtf8("appui : afficher · gauche/droite : déplacer")); break;
         case Reverse: title(p, "Caméra de recul"); break;
         case Margins: title(p, "Scrap de tout l'écran", marginsOk ? QString() : QString::fromUtf8("limitées à cette interface")); break;
-        default: title(p, "Fonctions cachées", QString::fromUtf8("effet après redémarrage de la box")); break;
+        default: title(p, "Options cachées de la box", QString::fromUtf8("effet après redémarrage de la box")); break;
         }
         QList<Row> r = rows();
         for (int i = scroll; i < qMin(scroll + 6, r.size()); i++) {
             QRectF b = rowRect(i - scroll); bool on = i == focus;
-            p.setPen(on ? QPen(cfg.color(), 3) : QPen(Qt::NoPen)); p.setBrush(QColor(255, 255, 255, on ? 34 : 14)); p.drawRoundedRect(b, 16, 16);
-            text(p, b.adjusted(26, 0, -330, 0), Qt::AlignLeft | Qt::AlignVCenter, r[i].label, 27, Qt::white);
+            if (on) p.fillRect(b.adjusted(0, 3, 0, -3), PALE);
+            const QColor ink = on ? INK : QColor(Qt::white);
+            text(p, b.adjusted(26, 0, -330, 0), Qt::AlignLeft | Qt::AlignVCenter, r[i].label, 29, ink);
             if (page == Settings && i == 0) { p.setPen(Qt::NoPen); p.setBrush(cfg.color()); p.drawEllipse(QPointF(b.right() - 36, b.center().y()), 11, 11); b.adjust(0, 0, -36, 0); }
-            text(p, b.adjusted(b.width() - 330, 0, -26, 0), Qt::AlignRight | Qt::AlignVCenter, r[i].value.isEmpty() && page == Settings ? QString::fromUtf8("›") : r[i].value, 25, on ? cfg.color() : QColor(255, 255, 255, 170));
-        }
-        if (r.size() > 6) {
-            qreal h = 446.0 * 6 / r.size(); p.setPen(Qt::NoPen); p.setBrush(QColor(255, 255, 255, 70));
-            p.drawRoundedRect(QRectF(W - 40, 112 + (446 - h) * scroll / (r.size() - 6), 6, h), 3, 3);
+            text(p, b.adjusted(b.width() - 330, 0, -26, 0), Qt::AlignRight | Qt::AlignVCenter, r[i].value.isEmpty() && page == Settings ? QString::fromUtf8("›") : r[i].value, 25, ink);
         }
     }
     void gauge(QPainter &p, QPointF c, qreal r, CarData::Field k, double max, const char *unit) {
@@ -411,59 +515,61 @@ protected:
         text(p, QRectF(b.x(), c.y() + 48, 2 * r, 30), Qt::AlignCenter, unit, 22, QColor(255, 255, 255, 150));
     }
     void paintVehicle(QPainter &p) {
-        title(p, "Véhicule", QString::fromUtf8("tourner : trames CAN"));
-        gauge(p, QPointF(210, 250), 130, CarData::Rpm, 7000, "tr/min");
-        gauge(p, QPointF(514, 250), 130, CarData::Speed, 240, "km/h");
+        title(p, "Ma MINI");
         static const struct { CarData::Field k; const char *label, *unit; int dec; } c[] = {
             { CarData::Coolant, "Eau moteur", "°C", 0 }, { CarData::Outside, "Extérieur", "°C", 1 }, { CarData::Fuel, "Carburant", "L", 0 },
             { CarData::Range, "Autonomie", "km", 0 }, { CarData::Battery, "Batterie", "V", 1 } };
-        for (int i = 0; i < COUNT(c); i++) {
-            QRectF b(704, 112 + i * 58, 260, 50); double v; bool ok = car.value(c[i].k, v);
-            p.setPen(Qt::NoPen); p.setBrush(QColor(255, 255, 255, 14)); p.drawRoundedRect(b, 12, 12);
-            text(p, b.adjusted(16, 0, -110, 0), Qt::AlignLeft | Qt::AlignVCenter, QString::fromUtf8(c[i].label), 21, QColor(255, 255, 255, 170));
-            text(p, b.adjusted(130, 0, -16, 0), Qt::AlignRight | Qt::AlignVCenter, ok ? QString::number(v, 'f', c[i].dec) + " " + QString::fromUtf8(c[i].unit) : QString::fromUtf8("–"), 23, Qt::white);
+        double v; bool rpm = car.value(CarData::Rpm, v), speed = car.value(CarData::Speed, v); int rows = 0;
+        for (int i = 0; i < COUNT(c); i++) rows += car.value(c[i].k, v);
+        if (!rpm && !speed && !rows) {
+            drawCar(p, QPointF(W / 2, 270), 440, true, 1.4);
+            text(p, QRectF(60, 440, W - 120, 40), Qt::AlignCenter, QString::fromUtf8("La voiture n'envoie aucune donnée exploitable à la box."), 25, Qt::white);
+            return;
         }
-        int ids; uint n; { QMutexLocker l(&car.lock); ids = car.frames.size(); n = car.total; }
-        QString s = n ? QString::fromUtf8("%1 trames reçues, %2 identifiants. Conversions BMW série E, à confirmer sur ta R56.").arg(n).arg(ids)
-                      : QString::fromUtf8("Aucune trame CAN reçue du boîtier pour l'instant.");
-        text(p, QRectF(60, 470, W - 120, 40), Qt::AlignCenter, s, 22, QColor(255, 255, 255, 150));
-    }
-    void paintCan(QPainter &p) {
-        QMutexLocker l(&car.lock);
-        title(p, "Trames CAN", QString("%1").arg(car.total));
-        if (car.frames.isEmpty()) text(p, QRectF(60, 250, W - 120, 60), Qt::AlignCenter, QString::fromUtf8("Rien reçu"), 28, QColor(255, 255, 255, 120));
-        QMap<int, CanFrame>::const_iterator it = car.frames.constBegin();
-        for (int i = 0; i < 28 && it != car.frames.constEnd(); ++i, ++it) {
-            QString s; for (int j = 0; j < 8; j++) s += QString(" %1").arg(it->d[j], 2, 16, QChar('0')).toUpper();
-            QRectF b(60 + (i / 14) * 460, 104 + (i % 14) * 32, 440, 30);
-            text(p, b, Qt::AlignLeft | Qt::AlignVCenter, QString("%1").arg(it.key(), 3, 16, QChar('0')).toUpper(), 21, cfg.color());
-            text(p, b.adjusted(56, 0, 0, 0), Qt::AlignLeft | Qt::AlignVCenter, s, 21, Qt::white);
+        qreal left = rows ? 210 : 330;                                          // seulement ce qui arrive vraiment
+        if (rpm) { gauge(p, QPointF(left, 290), 130, CarData::Rpm, 7000, "tr/min"); left += 304; }
+        if (speed) gauge(p, QPointF(left, 290), 130, CarData::Speed, 240, "km/h");
+        qreal x = rpm && speed ? 704 : rpm || speed ? 480 : 260;
+        for (int i = 0, n = 0; i < COUNT(c); i++) {
+            if (!car.value(c[i].k, v)) continue;
+            QRectF b(x, 130 + n++ * 66, W - 60 - x > 500 ? 500 : W - 60 - x, 58);
+            p.fillRect(QRectF(b.x(), b.bottom(), b.width(), 1), QColor(255, 255, 255, 40));
+            text(p, b.adjusted(8, 0, -110, 0), Qt::AlignLeft | Qt::AlignVCenter, QString::fromUtf8(c[i].label), 22, QColor(255, 255, 255, 190));
+            text(p, b.adjusted(130, 0, -8, 0), Qt::AlignRight | Qt::AlignVCenter, QString::number(v, 'f', c[i].dec).replace('.', ',') + " " + QString::fromUtf8(c[i].unit), 25, Qt::white);
         }
+        text(p, QRectF(60, 510, W - 120, 40), Qt::AlignCenter, QString::fromUtf8("Conversions BMW série E, à comparer au compteur."), 20, QColor(255, 255, 255, 150));
     }
     void paintAbout(QPainter &p) {
         title(p, "À propos");
         static const char *t[] = { "miniui, interface alternative pour BR551", "Base : firmware d'origine, applications inchangées",
                                    "En cas de plantage, l'interface d'origine reprend la main", "Appui : interface d'origine au prochain démarrage" };
-        for (int i = 0; i < COUNT(t); i++) text(p, QRectF(60, 130 + i * 56, W - 120, 40), Qt::AlignLeft | Qt::AlignVCenter, QString::fromUtf8(t[i]), 26, QColor(255, 255, 255, i ? 170 : 255));
-        if (stockNext) text(p, QRectF(60, 400, W - 120, 50), Qt::AlignLeft | Qt::AlignVCenter, QString::fromUtf8("✓ Prochain démarrage : interface d'origine"), 28, cfg.color());
+        for (int i = 0; i < COUNT(t); i++) text(p, QRectF(110, 130 + i * 56, W - 170, 40), Qt::AlignLeft | Qt::AlignVCenter, QString::fromUtf8(t[i]), 26, QColor(255, 255, 255, i ? 170 : 255));
+        if (stockNext) text(p, QRectF(110, 400, W - 170, 50), Qt::AlignLeft | Qt::AlignVCenter, QString::fromUtf8("✓ Prochain démarrage : interface d'origine"), 28, cfg.color());
     }
 
     // ---- tactile (dalle GT9xx ou evenements souris du MCU)
     int hit(const QPoint &pos) const {
         QPointF q = fit().inverted().map(QPointF(pos));
-        if (page == Home) { for (int i = 0; i < 8 && scroll + i < count(); i++) if (tileRect(i).contains(q)) return scroll + i; }
+        if (page == Home) {                                          // 100+i : barre laterale; 0, 1, 2 : gauche, centre, droite
+            if (q.x() < 128) { for (int i = 0; i < COUNT(SIDE); i++) if (qAbs(q.y() - sidePos(i).y()) < 52) return 100 + i; return -1; }
+            return q.x() < hub().x() - R - 20 ? 0 : q.x() > hub().x() + R + 20 ? 2 : 1;
+        }
         else for (int i = 0; i < 6 && scroll + i < count(); i++) if (rowRect(i).contains(q)) return scroll + i;
         return -1;
     }
-    void mousePressEvent(QMouseEvent *e) { pressAt = e->pos(); pressed = hit(e->pos()); if (pressed >= 0) { focus = pressed; update(); } }
+    void mousePressEvent(QMouseEvent *e) { pressAt = e->pos(); pressed = hit(e->pos()); if (pressed >= 0 && page != Home) { focus = pressed; update(); } }
     void mouseReleaseEvent(QMouseEvent *e) {
         QPoint d = e->pos() - pressAt;
-        if (page == Home && qAbs(d.x()) > 120) { int s = scroll + (d.x() < 0 ? 8 : -8); if (s >= 0 && s < count()) { focus = scroll = s; update(); } return; }
+        if (page == Home && qAbs(d.x()) > 60) { side = -1; move(d.x() < 0 ? 1 : -1); return; }
         if (page != Home && d.x() > 160) { back(); return; }                 // balayage vers la droite : retour
         if (page != Home && qAbs(d.y()) > 60) { int m = qMax(0, count() - 6); scroll = qBound(0, scroll - d.y() / 60, m); focus = qBound(scroll, focus, scroll + 5); update(); return; }
-        if (page == Vehicle || page == CanLog) { move(1); return; }
+        if (page == Vehicle) { back(); return; }
         if (page == About) { activate(); return; }
-        if (pressed >= 0 && hit(e->pos()) == pressed) activate();
+        if (pressed >= 0 && hit(e->pos()) == pressed) {
+            if (page != Home) { focus = pressed; activate(); }
+            else if (pressed >= 100) { side = pressed - 100; activate(); side = -1; }
+            else { side = -1; if (pressed == 1) activate(); else move(pressed - 1); }
+        }
         pressed = -1;
     }
 };
@@ -472,8 +578,6 @@ static Shell *shell = 0;
 // ---------------------------------------------------------------- camera de recul
 // Champs de ReverseTrackWidget remplis par son change() : +0x18 angle volant 0..68 (34 = droit),
 // +0x1c radars presents, +0x20 4 capteurs avant, +0x24 4 arriere; 0 = tout pres, 31 = rien detecte.
-static QColor nearness(int v) { return v < 8 ? QColor(255, 70, 70) : v < 18 ? QColor(255, 190, 40) : QColor(60, 220, 140); }
-
 static void paintReverse(QWidget *w) {
     const char *o = reinterpret_cast<const char *>(w);
     int angle = *reinterpret_cast<const int *>(o + 0x18);
@@ -494,48 +598,50 @@ static void paintReverse(QWidget *w) {
     const QTransform video = QTransform::fromScale(hole.width() / qreal(W), hole.height() / qreal(H));
     p.setTransform(video);
     if (cfg.track) {
-        qreal bend = qBound(-1.0, (angle - 34) / 34.0, 1.0);
-        const int N = 24; QPointF at[2][N];                                  // couloir du vehicule, du pare-chocs vers l'horizon
-        for (int i = 0; i < N; i++) {
-            qreal a = i / qreal(N), y = 560 + cfg.guide - 300 * a, half = 330 * (1 - 0.62 * a), cx = 512 + bend * 260 * a * a;
-            at[0][i] = QPointF(cx - half, y); at[1][i] = QPointF(cx + half, y);
-        }
-        const int zone[4] = { 0, 6, 13, N - 1 };                              // rouge, orange, vert
-        const QColor color[3] = { QColor(255, 70, 70), QColor(255, 190, 40), QColor(60, 220, 140) };
-        for (int pass = 0; pass < 2; pass++) for (int z = 2; z >= 0; z--) for (int s = 0; s < 2; s++) {
-            QPainterPath l(at[s][zone[z]]);
-            for (int i = zone[z] + 1; i <= zone[z + 1]; i++) l.lineTo(at[s][i]);
-            l.lineTo(at[s][zone[z + 1]] + QPointF((at[1 - s][zone[z + 1]].x() - at[s][zone[z + 1]].x()) * .17, 0));
-            p.setBrush(Qt::NoBrush);
-            p.setPen(QPen(pass ? color[z] : QColor(0, 0, 0, 120), pass ? 7 : 13, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)); p.drawPath(l);
-        }
-    }
-    if (cfg.radar && present) {
-        p.setTransform(QTransform::fromScale(w->width() / qreal(W), w->height() / qreal(H)));
-        const QPointF c(904, 170);                                            // vignette : voiture vue de dessus
-        p.setPen(Qt::NoPen); p.setBrush(QColor(8, 10, 14, 190)); p.drawRoundedRect(QRectF(800, 24, 208, 292), 22, 22);
-        p.setBrush(QColor(225, 230, 236)); p.drawRoundedRect(QRectF(c.x() - 27, c.y() - 56, 54, 112), 18, 18);
-        p.setBrush(QColor(40, 46, 56)); p.drawRoundedRect(QRectF(c.x() - 20, c.y() - 30, 40, 20), 6, 6); p.drawRoundedRect(QRectF(c.x() - 18, c.y() + 26, 36, 14), 5, 5);
-        for (int side = 0; side < 2; side++) for (int i = 0; i < 4; i++) {
-            int v = (side ? rear : front)[i];
-            QPointF o2(c.x(), c.y() + (side ? 34 : -34));
-            for (int ring = 0; ring < 3; ring++) {
-                bool lit = v < 31 && v >= ring * 10; if (v < 31 && ring == 0) lit = true;
-                qreal r = 40 + ring * 15; QRectF b(o2.x() - r, o2.y() - r, 2 * r, 2 * r);
-                int start = side ? 216 + i * 28 : 144 - (i + 1) * 28;         // de gauche a droite vus du dessus
-                p.setBrush(Qt::NoBrush); p.setPen(QPen(lit ? nearness(v) : QColor(255, 255, 255, 34), 9, Qt::SolidLine, Qt::FlatCap));
-                p.drawArc(b, (side ? start : start) * 16 + 32, 24 * 16);
+        // Comme l'ID6 : gabarit fixe en vert, trajectoire selon le volant en rouge.
+        const qreal bend = qBound(-1.0, (angle - 34) / 34.0, 1.0); const int N = 24;
+        for (int curve = 0; curve < 2; curve++) {
+            if (curve && qAbs(bend) < 0.05) break;
+            for (int s = -1; s <= 1; s += 2) {
+                QPainterPath l; QPointF q;
+                for (int i = 0; i < N; i++) {
+                    const qreal a = i / qreal(N), half = 340 * (1 - 0.64 * a);
+                    q = QPointF(512 + s * half + (curve ? bend * 330 * a * a : 0), 566 + cfg.guide - 310 * a);
+                    if (i) l.lineTo(q); else l.moveTo(q);
+                    if (!curve && (i == 7 || i == 15)) { l.lineTo(q - QPointF(s * 34, 0)); l.moveTo(q); }
+                }
+                p.setBrush(Qt::NoBrush);
+                p.setPen(QPen(QColor(0, 0, 0, 100), 11, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)); p.drawPath(l);
+                p.setPen(QPen(curve ? QColor(214, 40, 52) : QColor(40, 190, 96), 6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)); p.drawPath(l);
             }
         }
-        int near = 31; for (int i = 0; i < 4; i++) near = qMin(near, rear[i]);
-        if (near < 4) { p.setTransform(video); p.setPen(QPen(QColor(255, 70, 70), 12)); p.setBrush(Qt::NoBrush); p.drawRect(QRectF(6, 6, W - 12, H - 12)); }
+    }
+    if (cfg.radar) {                                                            // panneau bleu dans la bande libre a droite de l'image
+        const QRectF box(800, 0, W - 800, H); p.setTransform(QTransform::fromScale(w->width() / qreal(W), w->height() / qreal(H)));
+        if (!cfg.full) { p.drawImage(box, plainBackdrop(), box); sideArc(p, 822, 60, H - 60, false); }
+        const QPointF c(918, 290);
+        static const QColor zone[4] = { QColor(132, 204, 70), QColor(250, 204, 48), QColor(247, 140, 40), QColor(226, 44, 48) };
+        for (int side = 0; side < 2 && present; side++) for (int i = 0; i < 4; i++) {
+            const int v = (side ? rear : front)[i], level = v >= 31 ? 0 : 4 - v / 8;      // anneaux allumes, de l'exterieur vers la voiture
+            const QPointF o2(c.x(), c.y() + (side ? 34 : -34));
+            for (int ring = 0; ring < 4; ring++) {
+                const qreal rad = 134 - ring * 19; const QRectF b(o2.x() - rad, o2.y() - rad, 2 * rad, 2 * rad);
+                const int start = side ? 222 + i * 24 : 138 - (i + 1) * 24;                 // de gauche a droite vus du dessus
+                p.setBrush(Qt::NoBrush); p.setPen(QPen(ring < level ? zone[ring] : QColor(150, 232, 236, 105), 16, Qt::SolidLine, Qt::FlatCap));
+                p.drawArc(b, start * 16, 24 * 16);
+            }
+        }
+        p.setPen(Qt::NoPen); p.setBrush(QColor(0, 0, 0, 60)); p.drawRoundedRect(QRectF(c.x() - 41, c.y() - 80, 82, 166), 26, 26);
+        QLinearGradient body(c.x() - 37, 0, c.x() + 37, 0); body.setColorAt(0, QColor(18, 20, 26)); body.setColorAt(0.5, QColor(66, 72, 84)); body.setColorAt(1, QColor(18, 20, 26));
+        p.setBrush(body); p.drawRoundedRect(QRectF(c.x() - 37, c.y() - 82, 74, 164), 25, 25);
+        p.setBrush(QColor(28, 34, 44)); p.drawRoundedRect(QRectF(c.x() - 31, c.y() - 40, 62, 112), 14, 14);
+        p.setBrush(QColor(240, 243, 246)); p.drawRoundedRect(QRectF(c.x() - 26, c.y() - 18, 52, 76), 11, 11);
+        p.setBrush(QColor(255, 246, 214)); p.drawEllipse(QPointF(c.x() - 25, c.y() - 68), 6, 8); p.drawEllipse(QPointF(c.x() + 25, c.y() - 68), 6, 8);
+        p.setBrush(QColor(206, 34, 34)); p.drawRect(QRectF(c.x() - 34, c.y() + 68, 9, 8)); p.drawRect(QRectF(c.x() + 25, c.y() + 68, 9, 8));
     }
 }
 
 // ---------------------------------------------------------------- points d'accroche
-#define HOOK(ret, name, args, mangled) extern "C" __attribute__((visibility("default"))) ret name args __asm__(mangled); ret name args
-#define NEXT(type, mangled) static type next = sym<type>(mangled, RTLD_NEXT)
-
 #define M_KEY "_ZN14spappframework11KnobManager10onKeyEventEii"
 typedef void (*Key)(void *, int, int);
 HOOK(void, hook_key, (void *self, int key, int state), M_KEY) {
@@ -548,10 +654,9 @@ HOOK(void, hook_key, (void *self, int key, int state), M_KEY) {
 static bool canFrame(int type, int id, int bus, int d1, int d2) {
     if (type != 0x1f) return false;
     car.feed(id, d1, d2);
-    static const char *dirs[] = { "/media/sda1", "/media/sda", "/media/sdb1", "/media/sdb" };
     static QMutex m; QMutexLocker l(&m);
     static FILE *log = 0; static int tries = 0; static qint64 flushed = 0;
-    if (!log && tries++ % 200 == 0) for (int i = 0; i < 4 && !log; i++) if (access(dirs[i], W_OK) == 0) log = fopen((QByteArray(dirs[i]) + "/can.log").constData(), "a");
+    if (!log && tries++ % 200 == 0) for (int i = 0; i < 4 && !log; i++) if (access(USB[i], W_OK) == 0) log = fopen((QByteArray(USB[i]) + "/can.log").constData(), "a");
     qint64 now = car.clock.elapsed();
     if (log) {
         bool ok = fprintf(log, "%lld %03X %d %08X%08X\n", (long long)now, id, bus, uint(d1), uint(d2)) > 0;
@@ -571,7 +676,8 @@ HOOK(void, hook_track, (QWidget *self, QPaintEvent *), "_ZN18ReverseTrackWidget1
 struct Watcher : QObject {
     bool eventFilter(QObject *o, QEvent *e) {
         if (e->type() == QEvent::Show && o->isWidgetType() && !qstrcmp(o->metaObject()->className(), "HomeView") && (!shell || shell->parent() != o)) {
-            Shell *mine = shell = new Shell(static_cast<QWidget *>(o));         // HomeView est recree a chaque retour
+            Shell *mine = shell = new Shell(static_cast<QWidget *>(o));
+            if (qApp->font().family() != "Mini UI") { QFont f = qApp->font(); f.setFamily("Mini UI"); QApplication::setFont(f); }         // HomeView est recree a chaque retour
             QObject::connect(mine, &QObject::destroyed, [mine] { if (shell == mine) shell = 0; });
         }
         return false;
@@ -579,7 +685,11 @@ struct Watcher : QObject {
 };
 static void start() {
     cfg.load();
+    QFontDatabase::addApplicationFont("/application/etc/miniui/Mukta-500.ttf"); QFontDatabase::addApplicationFont("/application/etc/miniui/Mukta-600.ttf");
     qApp->installEventFilter(new Watcher);
+    QTimer *clock = new QTimer(qApp);                                            // heure des en-tetes d'origine
+    QObject::connect(clock, &QTimer::timeout, [] { static int last = -1; int m = QTime::currentTime().minute(); if (m == last) return; last = m;
+        QWidgetList l = QApplication::allWidgets(); for (int i = 0; i < l.size(); i++) if (l[i]->isVisible() && l[i]->objectName() == "background") l[i]->update(); }); clock->start(2000);
     QTimer *ok = new QTimer(qApp); ok->setSingleShot(true);
     QObject::connect(ok, &QTimer::timeout, [] { if (!shell || !shell->isStockNext()) unlink(FAIL); }); ok->start(20000);   // demarrage reussi
 }

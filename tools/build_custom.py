@@ -43,8 +43,12 @@ def rebuild(blob, slot, work, name, edit):
     return new.ljust(slot, b'\0')
 
 
-def add_ui(tree):
+def add_ui(tree, photo=None):
     ui = ROOT / 'mods/miniui'
+    (tree / 'etc/miniui').mkdir()
+    shutil.copyfile(photo or ui / 'voiture.png', tree / 'etc/miniui/voiture.png')
+    for f in ('Mukta-500.ttf', 'Mukta-600.ttf'):                    # police libre (SIL OFL)
+        shutil.copyfile(ui / f, tree / 'etc/miniui' / f)
     (tree / 'bin/stock').mkdir()
     (tree / 'bin/Launcher').rename(tree / 'bin/stock/Launcher')
     for src, dst, mode in (('launcher.sh', 'bin/Launcher', 0o755), ('libminiui.so', 'lib/libminiui.so', 0o755)):
@@ -86,8 +90,11 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('original'); p.add_argument('sortie')
     p.add_argument('--no-ui', action='store_true'); p.add_argument('--no-audio', action='store_true')
+    p.add_argument('--photo', help="photo de l'accueil (PNG detoure de preference, sinon JPEG)")
     p.add_argument('--media-ms', default='300'); p.add_argument('--main-ms', default='200')
     p.add_argument('--sans-verif-origine', action='store_true', help=argparse.SUPPRESS)
+    if len(sys.argv) == 3 and sys.argv[1] == '--arbre':        # pour l'emulateur : pose l'interface sur un spapp deja extrait
+        return add_ui(Path(sys.argv[2]))
     a = p.parse_args()
     if Path(a.sortie).resolve() == Path(a.original).resolve():
         sys.exit("la sortie ecraserait l'original")
@@ -102,7 +109,7 @@ def main():
         run(sys.executable, ROOT / 'mods/carplay-audio/patch_carplay_audio.py', lib, tree.parent / 'cp.so', '--media-ms', a.media_ms, '--main-ms', a.main_ms)
         shutil.copyfile(tree.parent / 'cp.so', lib)
 
-    jobs = ([] if a.no_ui else [('spapp', add_ui)]) + ([] if a.no_audio else [('spsdk', audio)])
+    jobs = ([] if a.no_ui else [('spapp', lambda t: add_ui(t, a.photo))]) + ([] if a.no_audio else [('spsdk', audio)])
     with tempfile.TemporaryDirectory() as tmp:
         for name, edit in jobs:
             off, size = num(parts[name]['absOffset']), num(parts[name]['size'])

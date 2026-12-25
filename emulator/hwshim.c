@@ -310,6 +310,7 @@ static void on_crash(int s, siginfo_t *si, void *u)
         strncpy(map[nmap++].path, path, 95);
     }
     fprintf(stderr, "[crash] signal %d addr %p\n", s, si->si_addr);
+    fprintf(stderr, "[crash] r0-r7 %lx %lx %lx %lx %lx %lx %lx %lx sp %lx\n", m->arm_r0, m->arm_r1, m->arm_r2, m->arm_r3, m->arm_r4, m->arm_r5, m->arm_r6, m->arm_r7, m->arm_sp);
     hex(m->arm_pc); hex(m->arm_lr);
     uint32_t *sp = (uint32_t *)(uintptr_t)m->arm_sp;
     for (int i = 0; i < 400; i++) if (sp[i] & 1) hex(sp[i]);

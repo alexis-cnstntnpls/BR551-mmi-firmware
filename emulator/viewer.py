@@ -20,9 +20,9 @@ const K={ArrowUp:0,ArrowDown:1,Enter:4,Escape:3,Home:2,ArrowLeft:6,ArrowRight:7,
 onkeydown=e=>{if(e.key in K){e.preventDefault();send('knob '+K[e.key])}};
 const at=e=>{const r=s.getBoundingClientRect();return [Math.round((e.clientX-r.left)*%W%/r.width),Math.round((e.clientY-r.top)*%H%/r.height)]};let d;
 s.onpointerdown=e=>{d=at(e);s.setPointerCapture(e.pointerId)};s.onpointerup=e=>{const u=at(e);send(Math.hypot(u[0]-d[0],u[1]-d[1])<12?'tap '+d.join(' '):'swipe '+d.concat(u).join(' '))};
-let t,i=0;car.onclick=()=>{if(t){clearInterval(t);t=0;return}t=setInterval(()=>{i++;const v=(1+Math.sin(i/20))/2,r=Math.round((900+v*3500)*4),k=Math.round(v*110/1.609*16);
+let t,i=0;car.onclick=()=>{if(t){clearInterval(t);t=0;return}t=setInterval(()=>{i++;const v=(1+Math.sin(i/20))/2,r=Math.round((900+v*3500)*4),k=Math.round(v*110*10);
 const h=x=>(x&255).toString(16).padStart(2,'0'),c=(id,b)=>send('can '+id+' '+b.map(h).join(''));
-c('0AA',[0,0,0,0,r,r>>8,0,0]);c('1B4',[k,0xD0|k>>8,0,0,0,0,0,0]);if(i%10==1){c('1D0',[138,0,0,0,0,0,0,0]);c('2CA',[95,0,0,0,0,0,0,0]);c('349',[0,0,0,32,0,0,0,0]);c('3B4',[0xBE,0xF3,0,0,0,0,0,0]);c('330',[0,0,0,0,0,0,0xA0,0x19])}},200)};
+c('0AA',[0,0,0,0,r,r>>8,0,0]);c('1A0',[k,k>>8,0,0,0,0,0,0]);if(i%10==1){c('1D0',[138,0,0,0,0,0,0,0]);c('2CA',[95,0,0,0,0,0,0,0]);c('3B4',[0xBE,0xF3,0,0,0,0,0,0]);c('330',[0x7A,0x5A,0,32,0,0,0xA0,0x19])}},200)};
 </script>'''.replace('%W%', str(W)).replace('%H%', str(H)).encode()
 
 def png():

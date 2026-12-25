@@ -30,6 +30,7 @@ static void mouse(QEvent::Type t, QPoint g) {
 }
 static void dump(FILE *f, QWidget *w, int depth) {
     fprintf(f, "%*s%s '%s' %d,%d %dx%d%s\n", depth * 2, "", w->metaObject()->className(), qPrintable(w->objectName()), w->x(), w->y(), w->width(), w->height(), w->isVisible() ? "" : " (cache)");
+    if (w->isVisible() && !w->styleSheet().isEmpty()) fprintf(f, "%*s  css: %s\n", depth * 2, "", qPrintable(w->styleSheet().simplified()));
     const QObjectList &c = w->children();
     for (int i = 0; i < c.size(); i++) if (c[i]->isWidgetType()) dump(f, static_cast<QWidget *>(c[i]), depth + 1);
 }
