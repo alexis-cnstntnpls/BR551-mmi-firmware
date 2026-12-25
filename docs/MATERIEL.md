@@ -59,11 +59,12 @@ R56 : prise « Camera » = USB, caméras avant et arrière, 12 V et masse. DIP p
 Au branchement d'une clé USB, la box exécute en root `gemn_auto.sh` s'il est à la racine (Lu : `/etc/usb_action_8368-U`). Confirmé en vrai sur un autoradio de
 la même plateforme ([eannon-x3-fw-reverse](https://github.com/galonga/eannon-x3-fw-reverse)), pas encore sur celle-ci.
 
-[`tools/diag-usb/gemn_auto.sh`](../tools/diag-usb/gemn_auto.sh) s'en sert, en lecture seule :
+[`tools/diag-usb/gemn_auto.sh`](../tools/diag-usb/gemn_auto.sh) s'en sert. Il relève des informations, puis interroge l'autoradio sur ses boutons. Il ne modifie rien dans la box :
 
 1. Clé en FAT32, avec une table de partitions MBR. Copier `gemn_auto.sh` à la racine.
-2. Contact mis, box démarrée : brancher la clé et attendre deux minutes.
-3. Rapporter `diag-1.txt`. S'il se termine par `FIN`, tout a été lu.
+2. Contact mis, box démarrée et affichée : brancher la clé.
+3. Attendre une minute, puis pendant deux minutes : tenir ◁ enfoncé cinq secondes, relâcher cinq secondes, tenir ▷ cinq secondes, et recommencer.
+4. Attendre quatre minutes au total, puis rapporter `diag-1.txt` et `mcu.log` (écrit par le firmware d'origine). `diag-1.txt` doit finir par `FIN DES BOUTONS`.
 
 **Même mécanisme, même danger** : n'importe quelle clé contenant ce fichier commande la box. Sur l'appareil voisin, lire `/proc/tty/driver` ou l'état de `mcusrv`
 a provoqué un redémarrage. Le script évite ces lectures.
