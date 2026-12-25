@@ -75,8 +75,22 @@ Constaté sur la voiture : avec la box affichée, la touche téléphone agit sur
 Lu dans `CMCU_G.bin` : le microcontrôleur relie deux bus CAN et recopie les trames de l'un à l'autre. L'option « Activer les touches du volant » (commande `0x33`)
 lui fait lire `0x1D6` et `0x1F7`, **et** cesser de les recopier quand la box est affichée. Le filtre existe donc, mais ne produit pas l'effet voulu.
 
-Explication probable, à vérifier : le faisceau ne place la box qu'entre la **molette** et la voiture (câble iDrive séparé). Les touches du volant arrivent par le
-bus principal, où l'autoradio est branché en direct : la box ne peut rien y bloquer, et aucun changement de firmware n'y suffirait.
+**Le faisceau a des fiches CAN démontables** ([manuel CIC de la même famille, page 5](https://www.automeedia.ee/media/automeedia-1/product/tooted/Carplay/BMW_carplay_AM/CIC%20carplay%20user%20manual.pdf)),
+torsades verte et blanche :
+
+| Fiche | Rôle déduit du schéma |
+|---|---|
+| B | CAN de l'autoradio (étiquette lisible en partie : « 主机 Can », CAN de l'unité principale) |
+| D | simple boucle : branchée sur B, elle relie l'autoradio directement à la voiture |
+| A | second port CAN de la box |
+| C | câble de la molette |
+
+- **Méthode 1, par défaut** : A sur C, D sur B. La box ne filtre que la molette, l'autoradio reçoit tout le reste. C'est l'effet constaté.
+- **Méthode 2** : A sur B, câble de molette retiré et molette rebranchée d'origine, mêmes DIP. La box se retrouve entre la voiture et l'autoradio, et son filtre du
+  volant devrait alors agir.
+
+**À vérifier** : que ce faisceau a bien ces fiches, et laquelle des méthodes est en place. En méthode 2, une box en panne ou débranchée coupe l'autoradio du bus CAN.
+Autre inconnue : la lecture des boutons ◁ ▷ émet toujours sur le même port de la box, qui n'est peut-être pas celui de l'autoradio dans cette méthode.
 
 ## Tactile
 
