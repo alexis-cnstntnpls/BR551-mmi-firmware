@@ -4,3 +4,4 @@
 /verify_custom/
 *.bak
 *.tmp
+__pycache__/
