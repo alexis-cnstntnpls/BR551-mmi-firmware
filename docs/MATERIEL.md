@@ -66,14 +66,14 @@ la même plateforme ([eannon-x3-fw-reverse](https://github.com/galonga/eannon-x3
 3. Attendre une minute, puis pendant deux minutes : tenir ◁ enfoncé cinq secondes, relâcher cinq secondes, tenir ▷ cinq secondes, et recommencer.
 4. Attendre quatre minutes au total, puis rapporter `diag-1.txt` et `mcu.log` (écrit par le firmware d'origine). `diag-1.txt` doit finir par `FIN DES BOUTONS`.
 
-### Console à distance
+### Console root à distance
 
-Si la clé contient aussi `code.txt` (au moins 8 caractères), le script ouvre une console root par telnet sur le port 2323, **uniquement sur le Wi-Fi de la box**.
-Elle demande ce code, trois essais, puis se ferme au bout de deux heures ou à l'extinction. Rien n'est installé ; sans `code.txt`, rien n'est ouvert.
+Si la clé contient un fichier vide `telnet.flag`, le script lance `telnetd` (déjà présent dans la box) : shell root direct, port 2323, sur le Wi-Fi de la box.
+Pas de mot de passe (réseau privé de la box), rien n'est installé. Sans `telnet.flag`, rien n'est ouvert.
 
-Pour s'y brancher : rejoindre le Wi-Fi de la box (le même mot de passe `88888888` que CarPlay, d'où le code en plus), puis `telnet <ip> 2323`. L'`ip` est écrite
-dans `acces.txt` sur la clé. Le port USB de la box est un port hôte (pour le téléphone), donc un câble USB direct vers un PC ne crée pas de réseau ; le Wi-Fi est la voie simple.
-Vérifié ici : le verrou du mot de passe (bon code → shell, trois erreurs → fermeture) et l'écoute de telnet sur la boucle locale. Le reste est à confirmer sur la box.
+Branchement : mettre **ce PC** sur le Wi-Fi de la box (mot de passe `88888888`), lire l'IP dans `telnet.txt` sur la clé, puis depuis le terminal
+`telnet <ip> 2323`. Claude pilote alors la box en direct depuis son terminal. Le port USB de la box est un port hôte (pour le téléphone), donc il ne sert pas
+à ça : le Wi-Fi est la voie. Vérifié ici : `telnetd` écoute bien (bind/listen sur 2323). Le reste est à confirmer sur la box.
 
 **Même mécanisme, même danger** : n'importe quelle clé contenant ce fichier commande la box. Sur l'appareil voisin, lire `/proc/tty/driver` ou l'état de `mcusrv`
 a provoqué un redémarrage. Le script évite ces lectures.

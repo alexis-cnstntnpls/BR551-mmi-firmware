@@ -7,35 +7,14 @@ dir=$(dirname "$0")
 n=1; while [ -e "$dir/diag-$n.txt" ]; do n=$((n + 1)); done
 out="$dir/diag-$n.txt"
 
-# Acces a distance, SEULEMENT si la cle contient code.txt (8 caracteres au moins). Console root par telnet, port 2323, sur le Wi-Fi de la
-# box uniquement. Le mot de passe de ce Wi-Fi est le meme sur toutes ces box : le code est la vraie protection. Fermeture au bout de
-# deux heures ou a l'extinction, rien n'est installe.
-acces() {
-    code=$(head -n 1 "$dir/code.txt" | tr -d '\r\n')
-    [ ${#code} -ge 8 ] || { echo "code.txt : 8 caracteres au moins, acces ferme"; return; }
-    t=0; while :; do
-        ip=$(ifconfig "$reseau" 2>/dev/null | sed -n 's/.*inet addr:\([0-9.]*\).*/\1/p'); [ -n "$ip" ] && break
-        [ $t -ge 60 ] && { echo "pas de Wi-Fi, acces ferme"; return; }
-        sleep 1; t=$((t + 1))
-    done
-    (umask 077; echo "$code" > /tmp/acces.code; cat > /tmp/acces.sh <<'PORTE'
-#!/bin/sh
-export PATH=/bin:/sbin:/usr/bin:/usr/sbin:/usr/local/bin
-trap '' INT QUIT TSTP
-for n in 1 2 3; do
-    printf 'code : '; read -r -s x || exit 1; echo
-    [ "$x" = "$(cat /tmp/acces.code)" ] && { trap - INT QUIT TSTP; cd /; exec /bin/sh -i; }
-    sleep 3
-done
-PORTE
-    chmod 700 /tmp/acces.sh)
-    [ -e /dev/pts/ptmx ] || { mkdir -p /dev/pts; mount -t devpts devpts /dev/pts; }
-    telnetd -F -b "$ip:2323" -l /tmp/acces.sh > /dev/null 2>&1 & pid=$!
-    (sleep "$duree"; kill $pid; rm -f /tmp/acces.code) > /dev/null 2>&1 &
-    sleep 1; kill -0 $pid && echo "ouvert : telnet $ip 2323"
-}
-reseau=wlan0; duree=7200
-[ -f "$dir/code.txt" ] && { acces > "$dir/acces.txt" 2>&1; sync; }
+# Console root a distance, SEULEMENT si la cle contient le fichier vide telnet.flag. Lance telnetd (deja dans la box), shell root direct,
+# port 2323, sur toutes les interfaces : on s'y branche par le Wi-Fi de la box. Rien n'est installe, rien n'est protege (reseau prive de la box).
+if [ -f "$dir/telnet.flag" ]; then
+    { telnetd -F -l /bin/sh -p 2323 >/dev/null 2>&1 & } 2>/dev/null
+    sleep 1
+    { echo "telnet lance sur le port 2323"; echo "adresses :"; ifconfig 2>/dev/null | sed -n 's/.*inet addr:\([0-9.]*\).*/  \1/p'; } > "$dir/telnet.txt" 2>&1
+    sync
+fi
 
 # Volontairement absents, car des lectures de ce genre ont redemarre un appareil voisin (projet eannon-x3-fw-reverse) :
 # flash brute (nanddump, fw_printenv), /proc/tty/driver et /proc/<mcusrv>/{fd,status,maps}. Registres non lus non plus.
